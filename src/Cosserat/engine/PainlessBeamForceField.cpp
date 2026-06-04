@@ -2,6 +2,11 @@
 #include <sofa/core/ObjectFactory.h>
 #include <sofa/helper/logging/Messaging.h>
 
+#include <algorithm>   // std::max_element
+#include <cmath>       // std::sqrt
+#include <iomanip>     // std::setw, std::fixed, std::setprecision
+#include <sstream>
+
 namespace Cosserat {
 void registerPainlessBeamForceField(sofa::core::ObjectFactory* factory) {
     factory->registerObjects(
@@ -34,7 +39,11 @@ PainlessBeamForceField::PainlessBeamForceField()
       d_df_positions(initData(&d_df_positions, "df_positions",
                               "OUTPUT — differential forces on N+1 nodes (world frame)")),
       d_df_angles(initData(&d_df_angles, "df_angles",
-                           "OUTPUT — differential torques on N segments (body frame)")) {}
+                           "OUTPUT — differential torques on N segments (body frame)")),
+      d_printEvery(initData(&d_printEvery, 100, "printEvery",
+                            "Print debug info every N force computations. 0 = disabled.")),
+      d_printPerSegment(initData(&d_printPerSegment, false, "printPerSegment",
+                                 "Also print per-segment Gamma/Omega/f/tau when printing summary.")) {}
 
 // ── Lifecycle ─────────────────────────────────────────────────────────────────
 
@@ -66,18 +75,59 @@ void PainlessBeamForceField::init() {
         d_dx_angles.endEdit();
     }
 
-    msg_info() << "PainlessBeamForceField ready — N=" << N << " segments, "
-               << "K_L=diag(" << d_EA.getValue() << ", " << d_GA.getValue() << ", "
-               << d_GA.getValue() << ")  "
-               << "K_A=diag(" << d_GJ.getValue() << ", " << d_EIy.getValue() << ", "
-               << d_EIz.getValue() << ")";
+    // ── Stability estimate ────────────────────────────────────────────────────
+    // Warn if the coupling stiffness (GA·h) will produce angular frequencies
+    // above the Nyquist frequency for the current dt.  This is the known cause
+    // of the zigzag instability in the Python explicit Euler integrator.
+    {
+        const auto& h_vec = l_state.get()->getRestLengths();
+        if (!h_vec.empty()) {
+            const double h0 = h_vec[0];
+            const double GA = d_GA.getValue();
+            const double GJ = d_GJ.getValue();
+            const double EIy = d_EIy.getValue();
+            // Effective angular frequency from coupling (GA shear → tau_lin path)
+            // ω² ≈ GA·h / I_seg, but we don't have I_seg here.
+            // Print the stiffness numbers and let the user judge.
+            const double omega_ref_lin  = std::sqrt(GA / h0);   // [rad/s · sqrt(1/kg·m)]
+            const double omega_ref_ang  = std::sqrt(EIy / (h0 * h0)); // [rad/s · sqrt(1/kg·m²)]
+            msg_info() << "┌─ PainlessBeamForceField INIT ─────────────────────────────";
+            msg_info() << "│  N=" << N << " segments   h=" << h0 << " m";
+            msg_info() << "│  K_L : EA=" << d_EA.getValue() << " N   GA=" << GA << " N";
+            msg_info() << "│  K_A : GJ=" << GJ << " N·m²   EIy=" << EIy
+                       << " N·m²   EIz=" << d_EIz.getValue() << " N·m²";
+            msg_info() << "│  sqrt(GA/h)  = " << omega_ref_lin
+                       << "  [~angular freq if I_seg=1 kg·m²]";
+            msg_info() << "│  sqrt(EIy/h²)= " << omega_ref_ang
+                       << "  [~angular freq if I_seg=1 kg·m²]";
+            msg_info() << "│  Stability check: for each I_seg, verify dt < 2/sqrt(GA*h/I_seg)";
+            msg_info() << "│  printEvery=" << d_printEvery.getValue()
+                       << "  printPerSegment=" << d_printPerSegment.getValue();
+            msg_info() << "└───────────────────────────────────────────────────────────";
+        }
+    }
+
+    // Enable automatic force update every animation step (for Python integrator)
+    this->f_listening.setValue(true);
 }
 
 void PainlessBeamForceField::reinit() { init(); }
 
+void PainlessBeamForceField::handleEvent(sofa::core::objectmodel::Event* e) {
+    if (sofa::simulation::AnimateBeginEvent::checkEventType(e)) {
+        // m_step is incremented inside computeForcesAndTorques.
+        // (m_step+1) % freq == 0  → next increment will trigger the summary print.
+        const int freq = d_printEvery.getValue();
+        if (freq > 0 && ((m_step + 1) % freq == 0))
+            msg_info() << "[handleEvent] AnimateBeginEvent — step=" << (m_step + 1)
+                       << " → computeAndStoreForces() (summary will follow)";
+        computeAndStoreForces();
+    }
+}
+
 // ── Internal: stiffness matrices ──────────────────────────────────────────────
 
-Mat3x3d PainlessBeamForceField::buildK_L() const {
+PainlessBeamForceField::Mat3x3d PainlessBeamForceField::buildK_L() const {
     Mat3x3d K;  K.clear();
     K[0][0] = d_EA.getValue();
     K[1][1] = d_GA.getValue();
@@ -85,7 +135,7 @@ Mat3x3d PainlessBeamForceField::buildK_L() const {
     return K;
 }
 
-Mat3x3d PainlessBeamForceField::buildK_A() const {
+PainlessBeamForceField::Mat3x3d PainlessBeamForceField::buildK_A() const {
     Mat3x3d K;  K.clear();
     K[0][0] = d_GJ.getValue();
     K[1][1] = d_EIy.getValue();
@@ -117,6 +167,18 @@ double PainlessBeamForceField::computeForcesAndTorques(
     const Mat3x3d K_A = buildK_A();
     double energy = 0.0;
 
+    // ── Per-step debug control ────────────────────────────────────────────────
+    ++m_step;
+    const int freq   = d_printEvery.getValue();
+    const bool doPrint    = (freq > 0) && (m_step % freq == 0);
+    const bool doPerSeg   = doPrint && d_printPerSegment.getValue();
+
+    // Accumulators for summary (always computed, printed only if doPrint)
+    double max_Gamma_norm = 0.0, max_Omega_norm = 0.0;
+    double max_f_world    = 0.0, max_tau_lin    = 0.0;
+    double max_tau_ang    = 0.0;
+    double energy_lin = 0.0,    energy_ang = 0.0;
+
     // ── Linear strain (stretch + shear) ──────────────────────────────────────
     for (size_t i = 0; i < N; ++i) {
         if (h[i] < 1e-12) continue;
@@ -137,7 +199,45 @@ double PainlessBeamForceField::computeForcesAndTorques(
         f_nodes[i]     += f_world;
         f_nodes[i + 1] -= f_world;
 
-        energy += 0.5 * h[i] * (Gamma_i * KL_Gamma);
+        // ── Torque on segment i from linear strain (coupling positions → SO3) ──
+        //
+        //   τ_linear_i = dx_body × f_body    (body frame of segment i)
+        //
+        // Derived from  δE_i = ξ · (dx_body × f_body)  under right perturbation
+        // R_i → R_i exp(ε ξ).  This term drives R_i to follow the deformed beam
+        // direction; without it SO3 DOFs are decoupled from position dynamics and
+        // bending stiffness (EI/GJ) never activates.
+        const SO3::Vector tau_lin = dx_body.cross(f_body);
+        tau_segs[i] += Vec3d(tau_lin.x(), tau_lin.y(), tau_lin.z());
+
+        const double e_lin_i = 0.5 * h[i] * (Gamma_i * KL_Gamma);
+        energy_lin += e_lin_i;
+        energy     += e_lin_i;
+
+        // Accumulate extrema
+        max_Gamma_norm = std::max(max_Gamma_norm, Gamma_i.norm());
+        max_f_world    = std::max(max_f_world,    f_world.norm());
+        max_tau_lin    = std::max(max_tau_lin,    Vec3d(tau_lin.x(), tau_lin.y(), tau_lin.z()).norm());
+
+        if (doPerSeg) {
+            // Rotation vector of R_i
+            const auto omega_i = R[i].log();
+            msg_info() << std::fixed << std::setprecision(4)
+                       << "  [lin seg " << i << "]"
+                       << "  h=" << h[i]
+                       << "  dx=(" << dx.x() << "," << dx.y() << "," << dx.z() << ")"
+                       << "  |dx|=" << dx.norm()
+                       << "  dx_body=(" << dx_body.x() << "," << dx_body.y() << "," << dx_body.z() << ")"
+                       << "  Gamma=(" << Gamma_i.x() << "," << Gamma_i.y() << "," << Gamma_i.z()
+                       << ")  |Gamma|=" << Gamma_i.norm()
+                       << "  f_body=(" << f_body.x() << "," << f_body.y() << "," << f_body.z() << ")"
+                       << "  f_world=(" << f_world.x() << "," << f_world.y() << "," << f_world.z()
+                       << ")  |f_world|=" << f_world.norm()
+                       << "  tau_lin=(" << tau_lin.x() << "," << tau_lin.y() << "," << tau_lin.z()
+                       << ")  |tau_lin|=" << Vec3d(tau_lin.x(), tau_lin.y(), tau_lin.z()).norm()
+                       << "  omega_i=(" << omega_i.x() << "," << omega_i.y() << "," << omega_i.z() << ")"
+                       << "  E_lin=" << e_lin_i;
+        }
     }
 
     // ── Angular strain (bending + torsion) ───────────────────────────────────
@@ -161,13 +261,83 @@ double PainlessBeamForceField::computeForcesAndTorques(
 
         // τ on R_i
         const Mat3x3d Jr_inv_neg = CosseratIntrinsicState::getInverseLieJacobian(-phi);
-        tau_segs[i] -= Jr_inv_neg * KA_Omega;
+        const Vec3d tau_i = Jr_inv_neg * KA_Omega;
+        tau_segs[i] -= tau_i;
 
         // τ on R_{i-1}
         const Mat3x3d Jr_inv_pos = CosseratIntrinsicState::getInverseLieJacobian(phi);
-        tau_segs[i - 1] += Jr_inv_pos * KA_Omega;
+        const Vec3d tau_im1 = Jr_inv_pos * KA_Omega;
+        tau_segs[i - 1] += tau_im1;
 
-        energy += 0.5 * h_dual * (Omega * KA_Omega);
+        const double e_ang_i = 0.5 * h_dual * (Omega * KA_Omega);
+        energy_ang += e_ang_i;
+        energy     += e_ang_i;
+
+        max_Omega_norm = std::max(max_Omega_norm, Omega.norm());
+        max_tau_ang    = std::max(max_tau_ang,    std::max(tau_i.norm(), tau_im1.norm()));
+
+        if (doPerSeg) {
+            msg_info() << std::fixed << std::setprecision(4)
+                       << "  [ang node " << i << "]"
+                       << "  h_dual=" << h_dual
+                       << "  phi=(" << phi.x() << "," << phi.y() << "," << phi.z()
+                       << ")  |phi|=" << phi.norm()
+                       << "  Omega=(" << Omega.x() << "," << Omega.y() << "," << Omega.z()
+                       << ")  |Omega|=" << Omega.norm()
+                       << "  KA_Omega=(" << KA_Omega.x() << "," << KA_Omega.y() << "," << KA_Omega.z() << ")"
+                       << "  tau_i=(" << tau_i.x() << "," << tau_i.y() << "," << tau_i.z()
+                       << ")  |tau_i|=" << tau_i.norm()
+                       << "  tau_im1=(" << tau_im1.x() << "," << tau_im1.y() << "," << tau_im1.z()
+                       << ")  |tau_im1|=" << tau_im1.norm()
+                       << "  E_ang=" << e_ang_i;
+        }
+    }
+
+    // ── Summary print (every d_printEvery steps) ─────────────────────────────
+    if (doPrint) {
+        // Tip position
+        const Vec3d& tip = pos[Np1 - 1];
+
+        // Max accumulated torque per segment (lin + ang combined)
+        double max_tau_total = 0.0;
+        for (size_t i = 0; i < N; ++i)
+            max_tau_total = std::max(max_tau_total, tau_segs[i].norm());
+
+        // Max nodal force
+        double max_f_node = 0.0;
+        for (size_t j = 0; j < Np1; ++j)
+            max_f_node = std::max(max_f_node, f_nodes[j].norm());
+
+        // Rotation norms for all segments
+        double max_omega_seg = 0.0;
+        for (size_t i = 0; i < N; ++i) {
+            const auto& omegas = state->d_orientations.getValue();
+            max_omega_seg = std::max(max_omega_seg, omegas[i].norm());
+        }
+
+        msg_info() << "┌─ PainlessBeamForceField step=" << m_step << " ──────────────────────────────────";
+        msg_info() << "│  tip pos : (" << std::fixed << std::setprecision(5)
+                   << tip.x() << ", " << tip.y() << ", " << tip.z() << ")";
+        msg_info() << "│  tip deflection |tip - tip0| = "
+                   << (tip - pos[0]).norm() << " m";
+        msg_info() << "│  Energy total=" << std::scientific << std::setprecision(3)
+                   << energy << "  lin=" << energy_lin << "  ang=" << energy_ang;
+        msg_info() << "│  max |Gamma|  (lin strain) = " << max_Gamma_norm
+                   << "  [should be 0 at rest]";
+        msg_info() << "│  max |Omega|  (ang strain) = " << max_Omega_norm
+                   << "  [should be 0 at rest]";
+        msg_info() << "│  max |f_world|(from lin)  = " << max_f_world << " N";
+        msg_info() << "│  max |tau_lin|(coupling)  = " << max_tau_lin << " N·m"
+                   << "  ← if >> max_tau_ang → instability risk";
+        msg_info() << "│  max |tau_ang|(from ang)  = " << max_tau_ang << " N·m";
+        msg_info() << "│  max |tau_total| (per seg) = " << max_tau_total << " N·m";
+        msg_info() << "│  max |f_node|  (on nodes) = " << max_f_node << " N";
+        msg_info() << "│  max |omega_seg| (rot vec) = " << max_omega_seg << " rad"
+                   << "  [identity=0, warning if >π/2≈1.57]";
+        msg_info() << "│  tau_lin / tau_ang ratio  = "
+                   << (max_tau_ang > 1e-30 ? max_tau_lin / max_tau_ang : 0.0)
+                   << "  [large → lin coupling dominates → instability]";
+        msg_info() << "└──────────────────────────────────────────────────────────────";
     }
 
     return energy;
@@ -213,7 +383,7 @@ void PainlessBeamForceField::computeDForces(
         if (h[i] < 1e-12) continue;
 
         // Build R_i as 3×3 SOFA matrix
-        const auto rot_e = R[i].toRotationMatrix();   // Eigen::Matrix3d
+        const auto rot_e = R[i].matrix();   // Eigen::Matrix3d
         Mat3x3d R_sofa;
         for (int r = 0; r < 3; ++r)
             for (int c = 0; c < 3; ++c)
@@ -316,9 +486,7 @@ void PainlessBeamForceField::computeDForcesFromData(double kFactor) {
 
 void PainlessBeamForceField::addForce(
     const sofa::core::MechanicalParams* /*mparams*/,
-    sofa::core::MultiVecDerivId        /*fId*/,
-    sofa::core::ConstMultiVecCoordId   /*x*/,
-    sofa::core::ConstMultiVecDerivId   /*v*/) {
+    sofa::core::MultiVecDerivId        /*fId*/) {
 
     if (!l_state.get()) return;
 
@@ -341,10 +509,21 @@ void PainlessBeamForceField::addForce(
     d_segmentTorques.endEdit();
 }
 
+void PainlessBeamForceField::computeAndStoreForces() {
+    if (!l_state.get()) {
+        msg_warning() << "[computeAndStoreForces] l_state is null — skipping.";
+        return;
+    }
+    VecVec3d& f_nodes  = *d_nodalForces.beginEdit();
+    VecVec3d& tau_segs = *d_segmentTorques.beginEdit();
+    computeForcesAndTorques(f_nodes, tau_segs);
+    d_nodalForces.endEdit();
+    d_segmentTorques.endEdit();
+}
+
 void PainlessBeamForceField::addDForce(
     const sofa::core::MechanicalParams* mparams,
-    sofa::core::MultiVecDerivId        /*df*/,
-    sofa::core::ConstMultiVecDerivId   /*dx*/) {
+    sofa::core::MultiVecDerivId        /*dfId*/) {
 
     SOFA_UNUSED(mparams);
 
@@ -363,126 +542,15 @@ void PainlessBeamForceField::addDForce(
 }
 
 void PainlessBeamForceField::addKToMatrix(
-    const sofa::core::MechanicalParams* mparams,
-    const sofa::core::behavior::MultiMatrixAccessor* matrix) {
-
-    if (!l_state.get()) return;
-
-    const sofa::core::behavior::MultiMatrixAccessor::MatrixRef mref =
-        matrix->getMatrix(l_state.get());
-    if (!mref.matrix) return;
-
-    using BaseMatrix = sofa::linearalgebra::BaseMatrix;
-    BaseMatrix* mat    = mref.matrix;
-    const unsigned off = mref.offset;
-    const double kFactor =
-        mparams->kFactorIncludingRayleighDamping(this->rayleighStiffness.getValue());
-
-    const auto& R = l_state.get()->getOrientations();
-    const auto& h = l_state.get()->getRestLengths();
-    const size_t N = R.size();
-    if (h.size() != N) return;
-
-    const Mat3x3d K_L = buildK_L();
-    const Mat3x3d K_A = buildK_A();
-
-    // ── Linear stiffness blocks (positions) ───────────────────────────────────
-    for (size_t i = 0; i < N; ++i) {
-        if (h[i] < 1e-12) continue;
-
-        const auto rot_e = R[i].toRotationMatrix();
-        Mat3x3d R_sofa;
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c)
-                R_sofa[r][c] = rot_e(r, c);
-
-        const Mat3x3d R_KL = R_sofa * K_L;
-        Mat3x3d K_world;
-        for (int r = 0; r < 3; ++r)
-            for (int c = 0; c < 3; ++c) {
-                double s = 0.0;
-                for (int k = 0; k < 3; ++k)
-                    s += R_KL[r][k] * R_sofa[c][k];
-                K_world[r][c] = s / h[i];
-            }
-
-        const unsigned ri   = off + static_cast<unsigned>(3 * i);
-        const unsigned rip1 = off + static_cast<unsigned>(3 * (i + 1));
-
-        for (unsigned r = 0; r < 3; ++r)
-            for (unsigned c = 0; c < 3; ++c) {
-                const double val = kFactor * K_world[r][c];
-                mat->add(ri   + r, ri   + c, +val);
-                mat->add(rip1 + r, rip1 + c, +val);
-                mat->add(ri   + r, rip1 + c, -val);
-                mat->add(rip1 + r, ri   + c, -val);
-            }
-    }
-
-    // ── Angular stiffness blocks (SO3 DOFs) ───────────────────────────────────
-    //
-    //   Layout: SO3 DOFs start at offset off + 3*(N+1) in the global matrix
-    //   (N+1 position DOFs precede N angular DOFs).
-    //
-    //   For interior node i (i=1..N-1):
-    //     A = J_r^{-1}(−φ_i),  B = J_r^{-1}(φ_i)
-    //     Block (i,   i  ) += +kF · (−A·K_A·B / h̃_i)
-    //     Block (i,   i-1) += +kF · (  A·K_A·A / h̃_i)
-    //     Block (i-1, i  ) += +kF · (  B·K_A·B / h̃_i)
-    //     Block (i-1, i-1) += +kF · (−B·K_A·A / h̃_i)
-    //
-    const unsigned ang_off = off + static_cast<unsigned>(3 * (N + 1));
-
-    for (size_t i = 1; i < N; ++i) {
-        const double h_dual = (h[i - 1] + h[i]) * 0.5;
-        if (h_dual < 1e-12) continue;
-
-        const SO3 rel_R = R[i - 1].inverse() * R[i];
-        const SO3::TangentVector phi_e = rel_R.log();
-        const Vec3d phi(phi_e.x(), phi_e.y(), phi_e.z());
-
-        const Mat3x3d A = CosseratIntrinsicState::getInverseLieJacobian(-phi);
-        const Mat3x3d B = CosseratIntrinsicState::getInverseLieJacobian(phi);
-
-        // Compute the four 3×3 blocks
-        auto mat3_mul = [](const Mat3x3d& X, const Mat3x3d& Y) -> Mat3x3d {
-            Mat3x3d Z;  Z.clear();
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                    for (int k = 0; k < 3; ++k)
-                        Z[r][c] += X[r][k] * Y[k][c];
-            return Z;
-        };
-        auto diag_right = [](const Mat3x3d& X, const Mat3x3d& D) -> Mat3x3d {
-            // X · D where D is diagonal
-            Mat3x3d Z;  Z.clear();
-            for (int r = 0; r < 3; ++r)
-                for (int c = 0; c < 3; ++c)
-                    Z[r][c] = X[r][c] * D[c][c];
-            return Z;
-        };
-
-        const Mat3x3d AKA = mat3_mul(diag_right(A, K_A), A) * (kFactor / h_dual);
-        const Mat3x3d AKB = mat3_mul(diag_right(A, K_A), B) * (kFactor / h_dual);
-        const Mat3x3d BKA = mat3_mul(diag_right(B, K_A), A) * (kFactor / h_dual);
-        const Mat3x3d BKB = mat3_mul(diag_right(B, K_A), B) * (kFactor / h_dual);
-
-        const unsigned ri   = ang_off + static_cast<unsigned>(3 * i);
-        const unsigned rim1 = ang_off + static_cast<unsigned>(3 * (i - 1));
-
-        for (unsigned r = 0; r < 3; ++r)
-            for (unsigned c = 0; c < 3; ++c) {
-                mat->add(ri   + r, ri   + c, -AKB[r][c]);   // block (i,   i)
-                mat->add(ri   + r, rim1 + c, +AKA[r][c]);   // block (i,   i-1)
-                mat->add(rim1 + r, ri   + c, +BKB[r][c]);   // block (i-1, i)
-                mat->add(rim1 + r, rim1 + c, -BKA[r][c]);   // block (i-1, i-1)
-            }
-    }
+    const sofa::core::MechanicalParams* /*mparams*/,
+    const sofa::core::behavior::MultiMatrixAccessor* /*matrix*/) {
+    // Stub for painless/python-explicit: time integration is handled by a Python
+    // explicit-Euler controller that calls computeDForces() directly.
+    // Full sparse assembly is deferred to the painless/sofa-implicit branch.
 }
 
 SReal PainlessBeamForceField::getPotentialEnergy(
-    const sofa::core::MechanicalParams* /*mparams*/,
-    sofa::core::ConstMultiVecCoordId   /*x*/) const {
+    const sofa::core::MechanicalParams* /*mparams*/) const {
     if (!l_state.get()) return 0.0;
     VecVec3d f_tmp, tau_tmp;
     return computeForcesAndTorques(f_tmp, tau_tmp);

@@ -6,7 +6,9 @@
 #include <sofa/core/behavior/BaseForceField.h>
 #include <sofa/core/behavior/MultiMatrixAccessor.h>
 #include <sofa/core/objectmodel/Data.h>
-#include <sofa/core/objectmodel/SingleLink.h>
+#include <sofa/core/objectmodel/Event.h>
+#include <sofa/core/objectmodel/Link.h>
+#include <sofa/simulation/AnimateBeginEvent.h>
 #include <sofa/type/Mat.h>
 #include <sofa/type/Vec.h>
 #include <sofa/type/vector.h>
@@ -96,7 +98,12 @@ class PainlessBeamForceField : public sofa::core::behavior::BaseForceField {
     sofa::core::objectmodel::Data<double> d_EIz;  ///< Bending stiffness E·Iz
 
     // ── Link to the mechanical state ───────────────────────────────────────────
-    sofa::core::objectmodel::SingleLink<CosseratIntrinsicState> l_state;
+    sofa::core::objectmodel::SingleLink<
+        PainlessBeamForceField,
+        CosseratIntrinsicState,
+        sofa::core::objectmodel::BaseLink::FLAG_STOREPATH |
+        sofa::core::objectmodel::BaseLink::FLAG_STRONGLINK
+    > l_state;
 
     // ── Force/torque outputs ───────────────────────────────────────────────────
     /// Elastic forces on N+1 position DOFs (world frame).
@@ -120,24 +127,39 @@ class PainlessBeamForceField : public sofa::core::behavior::BaseForceField {
 
     void init() override;
     void reinit() override;
+    void handleEvent(sofa::core::objectmodel::Event* e) override;
 
     // ── BaseForceField interface ───────────────────────────────────────────────
+    //
+    // Signatures match sofa::core::behavior::BaseForceField (SOFA v24+):
+    //   addForce(mparams, fId)        — state read/write via MultiVecDerivId
+    //   addDForce(mparams, dfId)      — differential force
+    //   getPotentialEnergy(mparams)   — scalar energy
+    //   addKToMatrix(mparams, matrix) — sparse stiffness assembly
+    //
     void addForce(const sofa::core::MechanicalParams* mparams,
-                  sofa::core::MultiVecDerivId f,
-                  sofa::core::ConstMultiVecCoordId x,
-                  sofa::core::ConstMultiVecDerivId v) override;
+                  sofa::core::MultiVecDerivId fId) override;
 
     void addDForce(const sofa::core::MechanicalParams* mparams,
-                   sofa::core::MultiVecDerivId df,
-                   sofa::core::ConstMultiVecDerivId dx) override;
+                   sofa::core::MultiVecDerivId dfId) override;
 
     void addKToMatrix(const sofa::core::MechanicalParams* mparams,
                       const sofa::core::behavior::MultiMatrixAccessor* matrix) override;
 
-    SReal getPotentialEnergy(const sofa::core::MechanicalParams* mparams,
-                             sofa::core::ConstMultiVecCoordId x) const override;
+    SReal getPotentialEnergy(const sofa::core::MechanicalParams* mparams) const override;
 
     // ── Direct Python/C++ API ──────────────────────────────────────────────────
+
+    /**
+     * @brief Compute elastic forces and torques and store them in d_nodalForces
+     *        and d_segmentTorques.
+     *
+     * Equivalent to addForce() but callable without the SOFA pipeline
+     * (no MechanicalState required).  The Python explicit-Euler integrator
+     * must call this every step before reading getNodalForces() /
+     * getSegmentTorques().
+     */
+    void computeAndStoreForces();
 
     /**
      * @brief Compute differential forces from explicit displacement vectors.
@@ -165,12 +187,24 @@ class PainlessBeamForceField : public sofa::core::behavior::BaseForceField {
                         VecVec3d&       df_pos,
                         VecVec3d&       df_ang) const;
 
+    // ── Debug controls ─────────────────────────────────────────────────────────
+    /// Print detailed diagnostics every N calls to computeAndStoreForces().
+    /// 0 = disabled.  Default 100.
+    sofa::core::objectmodel::Data<int> d_printEvery;
+
+    /// When true, also print per-segment details (Gamma, Omega, f, tau) each
+    /// time the summary is printed.  Default false (summary only).
+    sofa::core::objectmodel::Data<bool> d_printPerSegment;
+
    private:
     Mat3x3d buildK_L() const;
     Mat3x3d buildK_A() const;
 
     double computeForcesAndTorques(VecVec3d& f_nodes,
                                    VecVec3d& tau_segs) const;
+
+    /// Monotonically increasing call counter for computeAndStoreForces().
+    mutable int m_step = 0;
 };
 
 }  // namespace sofa::component::cosserat::engine

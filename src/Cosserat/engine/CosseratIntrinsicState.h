@@ -1,33 +1,54 @@
 #pragma once
 
 #include <liegroups/SO3.h>
-#include <sofa/core/behavior/BaseMechanicalState.h>
+#include <sofa/core/objectmodel/BaseObject.h>
 #include <sofa/core/objectmodel/Data.h>
 #include <sofa/type/Vec.h>
 #include <sofa/type/Mat.h>
 #include <sofa/type/vector.h>
-#include <sofa/core/objectmodel/SingleLink.h>
-#include <sofa/component/topology/container/dynamic/EdgeSetTopologyContainer.h>
+#include <sofa/core/objectmodel/Link.h>
 
 namespace sofa::component::cosserat::engine {
 
 /**
- * @brief Intrinsic state for a Cosserat beam.
- * Manages positions (N+1 nodes) and orientations (N segments).
+ * @brief Intrinsic state for a staggered Cosserat beam.
+ *
+ * Stores N+1 node positions (Vec3) and N segment orientations (SO3) as
+ * SOFA Data fields.  Time integration is performed externally (Python
+ * explicit-Euler controller on the `painless/python-explicit` branch).
+ *
+ * ## DOF layout
+ *   d_positions    : vector<Vec3d>  size N+1
+ *   d_orientations : vector<SO3>    size N
+ *
+ * Velocities and accelerations (tangent-space, R³) are stored for the
+ * Python integrator but are not connected to SOFA's solver pipeline.
  */
-class CosseratIntrinsicState : public sofa::core::behavior::BaseMechanicalState {
+class CosseratIntrinsicState : public sofa::core::objectmodel::BaseObject {
    public:
-    SOFA_CLASS(CosseratIntrinsicState, sofa::core::behavior::BaseMechanicalState);
+    SOFA_CLASS(CosseratIntrinsicState, sofa::core::objectmodel::BaseObject);
 
     using Vec3d = sofa::type::Vec3d;
     using SO3 = sofa::component::cosserat::liegroups::SO3<double>;
+
+    /**
+     * @brief SOFA template name for factory lookup.
+     *
+     * Registers this component under the "Vec3d" template so that Python scenes
+     * can use `template="Vec3d"` when calling `node.addObject("CosseratIntrinsicState", ...)`.
+     */
+    static std::string templateName(const CosseratIntrinsicState* = nullptr) {
+        return "Vec3d";
+    }
 
     CosseratIntrinsicState();
     virtual ~CosseratIntrinsicState() = default;
 
     // Data containers
     sofa::core::objectmodel::Data<sofa::type::vector<Vec3d>> d_positions;
-    sofa::core::objectmodel::Data<sofa::type::vector<SO3>> d_orientations;
+    /// Orientations stored as rotation vectors ω = log(R) ∈ ℝ³ (SOFA-accessible from Python).
+    /// Identity rotation = [0, 0, 0].  Convert to SO3 via SO3::exp(ω).
+    sofa::core::objectmodel::Data<sofa::type::vector<Vec3d>> d_orientations;
 
     // Velocity and acceleration in tangent space
     sofa::core::objectmodel::Data<sofa::type::vector<Vec3d>> d_velocities;  // R3 for nodes
@@ -38,8 +59,11 @@ class CosseratIntrinsicState : public sofa::core::behavior::BaseMechanicalState 
         d_angularAccelerations;  // R3 (so3) for segments
 
     // Secure accessors
-    const sofa::type::vector<Vec3d> &getPositions() const { return d_positions.getValue(); }
-    const sofa::type::vector<SO3> &getOrientations() const { return d_orientations.getValue(); }
+    const sofa::type::vector<Vec3d>& getPositions() const { return d_positions.getValue(); }
+
+    /// Returns segment orientations as SO3 objects (converted from stored rotation vectors).
+    sofa::type::vector<SO3> getOrientations() const;
+
     size_t getNbSegments() const { return d_orientations.getValue().size(); }
 
     /**
@@ -49,40 +73,6 @@ class CosseratIntrinsicState : public sofa::core::behavior::BaseMechanicalState 
      * Used by PainlessBeamForceField to normalise strains.
      */
     const std::vector<double> &getRestLengths() const { return rest_lengths; }
-
-    // ── BaseMechanicalState interface ────────────────────────────────────────
-    //
-    // DOF layout (flat index k):
-    //   k ∈ [0,     N]   → position of node      k          (Vec3, 3 scalars)
-    //   k ∈ [N+1, 2N+1)  → orientation of segment k-(N+1)   (so3,  3 scalars)
-    //
-    // Total DOF count = (N+1) + N = 2N+1
-    // Total scalar size = 3 × (2N+1)
-    //
-    unsigned int getSpaceDimensions() const override { return 3; }
-
-    /**
-     * @brief Total number of DOFs: (N+1) node positions + N segment orientations.
-     *
-     * Used by SOFA solvers to size the global displacement / force vectors
-     * and the tangent stiffness matrix.  Each DOF lives in R³ (tangent space
-     * of SO3 for orientations, plain R³ for positions).
-     */
-    unsigned int getDoFCount() const override {
-        return static_cast<unsigned int>(
-            getPositions().size() + getOrientations().size()
-        );
-    }
-
-    /**
-     * @brief Dimension of each coordinate DOF = 3 (both Vec3 and so3 ∈ R³).
-     */
-    unsigned int getCoordDimension() const override { return 3; }
-
-    /**
-     * @brief Dimension of each velocity/deriv DOF = 3 (tangent space is R³).
-     */
-    unsigned int getDerivDimension() const override { return 3; }
 
     /**
      * @brief Computes the linear strain on segment i.
@@ -124,13 +114,11 @@ private:
     std::vector<sofa::type::Vec3d> cached_linear_strains;
     std::vector<sofa::type::Vec3d> cached_angular_strains;
     std::vector<double> rest_lengths;
-    unsigned int last_positions_counter = 0;
+    unsigned int last_positions_counter    = 0;
     unsigned int last_orientations_counter = 0;
+    /// Count of cache recomputations (for sparse debug prints in updateStrainsCache).
+    mutable int cache_update_count_ = 0;
 
-    // As a custom state, it is important to implement resize/clear methods if needed by solvers.
-    void resize(unsigned int count) override {
-        // Unclear how this translates to N and N+1, just a stub for now.
-    }
 };
 
 }  // namespace sofa::component::cosserat::engine
