@@ -288,76 +288,58 @@ namespace sofa::component::cosserat::liegroups {
 			return computeLog();
 		}
 
-		AdjointMatrix ad(const TangentVector &v) {
-			AdjointMatrix Ad = AdjointMatrix::Zero();
-			const Vector3 omega = v.template tail<3>();
-			const Vector3 rho = v.template head<3>();
-			const Matrix3 R = m_rotation.matrix();
+		/**
+		 * @brief Adjoint representation ad_ξ of an se(3) Lie algebra element.
+		 *
+		 * Pure Lie bracket operator: ad_ξ : se(3) → se(3) such that
+		 *   ad_ξ η = [ξ, η]
+		 * with [ξ_1, ξ_2] = (ω_1 × ω_2 ;  ω_1 × ρ_2 - ω_2 × ρ_1).
+		 *
+		 * Convention (cohérente avec computeExp / computeLog / expCosserat) :
+		 *   ξ.head<3>() = ω  — angular  (rotation rate / curvature)
+		 *   ξ.tail<3>() = ρ  — linear   (translation rate / extension+shear)
+		 *
+		 * Matrix form in this convention:
+		 *
+		 *   ad_ξ = ( [ω]×    0   )      ω = ξ.head<3>()
+		 *          ( [ρ]×   [ω]× )      ρ = ξ.tail<3>()
+		 *
+		 * Note : bloc TRIANGULAIRE INFÉRIEUR — [ρ]× est en bas-gauche, pas
+		 * en haut-droite (qui correspondrait à la convention SOFA inverse
+		 * [ρ; ω] utilisée par la fonction `ad` membre précédente).
+		 *
+		 * NOTE — bug fix 2026-06-08 :
+		 *   La version précédente (5 surcharges `ad(...)` membres) lisait
+		 *   `tail<3>=ω, head<3>=ρ` — convention INVERSE à computeExp/log —
+		 *   et multipliait par `R = m_rotation.matrix()` du `this`, ce qui
+		 *   n'a pas de sens pour ad_ξ (qui ne dépend que de ξ, pas du
+		 *   groupe). De plus, étant membres, elles masquaient
+		 *   `LieGroupBase::ad` static, donc les call sites
+		 *   `SE3d::ad(twist)` (improvedBaseCosseratMapping.h:242,
+		 *   LieGroupBase.inl:313 etc.) ne compilaient pas.
+		 *
+		 *   La nouvelle implémentation expose `computeAd(v)` static,
+		 *   détectée par CRTP dans `LieGroupBase::ad` via
+		 *   `if constexpr (requires { Derived::computeAd(v); })`
+		 *   (LieGroupBase.inl:579). `SE3d::ad(twist)` fonctionne donc
+		 *   automatiquement via la base, avec la bonne convention.
+		 *
+		 * @param v Twist ξ ∈ ℝ⁶ en convention [ω(head); ρ(tail)]
+		 * @return ad_ξ ∈ ℝ^{6×6}
+		 */
+		[[nodiscard]] static AdjointMatrix computeAd(const TangentVector &v) noexcept {
+			const Vector3 omega = v.template head<3>();  // angular (cohérent computeExp)
+			const Vector3 rho   = v.template tail<3>();  // linear
 
-			Ad.template block<3, 3>(0, 0) = R;
-			Ad.template block<3, 3>(3, 3) = R;
-			Ad.template block<3, 3>(0, 3) = SO3Type::computeHat(rho) * R;
-			Ad.template block<3, 3>(0, 0) += SO3Type::computeHat(omega) * R;
+			const Matrix3 omegaHat = SO3Type::computeHat(omega);
+			const Matrix3 rhoHat   = SO3Type::computeHat(rho);
 
-			return Ad;
-		}
-
-		AdjointMatrix ad(const ActionVector &point) {
-			AdjointMatrix Ad = AdjointMatrix::Zero();
-			const Vector3 rho = point.template head<3>();
-			const Vector3 omega = point.template tail<3>();
-			const Matrix3 R = m_rotation.matrix();
-
-			Ad.template block<3, 3>(0, 0) = R;
-			Ad.template block<3, 3>(3, 3) = R;
-			Ad.template block<3, 3>(0, 3) = SO3Type::computeHat(rho) * R;
-			Ad.template block<3, 3>(0, 0) += SO3Type::computeHat(omega) * R;
-
-			return Ad;
-		}
-
-		AdjointMatrix ad(const TangentVector &v, const ActionVector & /*point*/) {
-			AdjointMatrix Ad = AdjointMatrix::Zero();
-			const Vector3 omega = v.template tail<3>();
-			const Vector3 rho = v.template head<3>();
-			const Matrix3 R = m_rotation.matrix();
-
-			Ad.template block<3, 3>(0, 0) = R;
-			Ad.template block<3, 3>(3, 3) = R;
-			Ad.template block<3, 3>(0, 3) = SO3Type::computeHat(rho) * R;
-			Ad.template block<3, 3>(0, 0) += SO3Type::computeHat(omega) * R;
-
-			return Ad;
-		}
-
-		AdjointMatrix ad(const ActionVector & /*point*/, const TangentVector &v) {
-			AdjointMatrix Ad = AdjointMatrix::Zero();
-			const Vector3 omega = v.template tail<3>();
-			const Vector3 rho = v.template head<3>();
-			const Matrix3 R = m_rotation.matrix();
-
-			Ad.template block<3, 3>(0, 0) = R;
-			Ad.template block<3, 3>(3, 3) = R;
-			Ad.template block<3, 3>(0, 3) = SO3Type::computeHat(rho) * R;
-			Ad.template block<3, 3>(0, 0) += SO3Type::computeHat(omega) * R;
-
-			return Ad;
-		}
-
-		AdjointMatrix ad(const TangentVector &v, const TangentVector &w) {
-			AdjointMatrix Ad = AdjointMatrix::Zero();
-			const Vector3 omega_v = v.template tail<3>();
-			const Vector3 rho_v = v.template head<3>();
-			const Vector3 omega_w = w.template tail<3>();
-			const Vector3 rho_w = w.template head<3>();
-			const Matrix3 R = m_rotation.matrix();
-
-			Ad.template block<3, 3>(0, 0) = R;
-			Ad.template block<3, 3>(3, 3) = R;
-			Ad.template block<3, 3>(0, 3) = SO3Type::computeHat(rho_v) * R;
-			Ad.template block<3, 3>(0, 0) += SO3Type::computeHat(omega_v) * R;
-
-			return Ad;
+			AdjointMatrix ad = AdjointMatrix::Zero();
+			ad.template block<3, 3>(0, 0) = omegaHat;    // [ω]×  (head-head)
+			ad.template block<3, 3>(3, 3) = omegaHat;    // [ω]×  (tail-tail)
+			ad.template block<3, 3>(3, 0) = rhoHat;      // [ρ]×  (tail-head)
+			// block<3,3>(0, 3) reste 0
+			return ad;
 		}
 
 		AdjointMatrix projector() const {
