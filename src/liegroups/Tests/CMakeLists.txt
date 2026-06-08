@@ -26,7 +26,8 @@ set(LIEGROUPS_TEST_FILES
         unit/test_TwistWrench.cpp
         unit/test_LieGroupIntegrators.cpp
         unit/test_BodyJacobianUncertaintyBezier.cpp
-        
+        unit/test_SE3_computeAd.cpp
+
         # Differentiation tests
         differentiation/test_finite_differences.cpp
         differentiation/test_analytical_jacobians.cpp
