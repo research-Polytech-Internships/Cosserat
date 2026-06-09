@@ -342,6 +342,59 @@ namespace sofa::component::cosserat::liegroups {
 			return ad;
 		}
 
+		/**
+		 * @brief Small co-adjoint operator ãd_γ for a dual element γ ∈ se(3)*.
+		 *
+		 * Pour γ = (m, n) ∈ se(3)* en convention duale [m(head); n(tail)],
+		 * `computeSmallCoAd(γ)` retourne la matrice 6×6 satisfaisant
+		 *
+		 *      ãd_γ ξ = ad_ξ^T γ    pour tout ξ ∈ se(3)
+		 *
+		 * (cf. Javadi & Chhabra 2025, Eq. 9 et Eq. 80, Appendice B).
+		 *
+		 * Convention duale (cohérente avec computeAd / computeExp / computeLog) :
+		 *   γ.head<3>() = m  — dual de la part angulaire (couple, bending stress M^α)
+		 *   γ.tail<3>() = n  — dual de la part linéaire  (force, membrane stress N^α)
+		 *
+		 * Matrix form en convention [ω(head); ρ(tail)] :
+		 *
+		 *   ãd_γ = ( [m]×   [n]× )
+		 *          ( [n]×    0   )
+		 *
+		 * Propriétés (utiles pour les tests) :
+		 *   - Antisymétrie :  (ãd_γ)^T = -ãd_γ
+		 *   - Dualité      :  ãd_γ ξ = ad_ξ^T γ
+		 *   - Lien K_G     :  -⟨ãd_S κ, K_α η⟩ = -κ^T (ãd_S)^T K_α η
+		 *                       = +κ^T ãd_S K_α η   (par antisymétrie)
+		 *
+		 * Usage typique (geometric stiffness K_G d'un Cosserat shell, Eq. 66) :
+		 *
+		 *   K_eG^{ij} = -∫ N^i (ãd_S)^T K_α^j j̄_0 dA
+		 *             = +∫ N^i  ãd_S    K_α^j j̄_0 dA     (forme équivalente)
+		 *
+		 * Note : à NE PAS confondre avec `Ad_g^*` (co-adjoint du groupe, transposée
+		 * de l'Adjoint, qui dépend de g) ni avec `ad_ξ` (Lie bracket pur, qui agit
+		 * sur les tangents). `ãd_γ` est défini sur le cotangent et indépendant du
+		 * groupe.
+		 *
+		 * @param gamma Dual element γ ∈ se(3)* (ex: stress resultant S^α du shell)
+		 * @return ãd_γ ∈ ℝ^{6×6}
+		 */
+		[[nodiscard]] static AdjointMatrix computeSmallCoAd(const TangentVector &gamma) noexcept {
+			const Vector3 m = gamma.template head<3>();  // dual de l'angular (couple)
+			const Vector3 n = gamma.template tail<3>();  // dual du linear   (force)
+
+			const Matrix3 mHat = SO3Type::computeHat(m);
+			const Matrix3 nHat = SO3Type::computeHat(n);
+
+			AdjointMatrix ad_tilde = AdjointMatrix::Zero();
+			ad_tilde.template block<3, 3>(0, 0) = mHat;   // [m]×  (head-head)
+			ad_tilde.template block<3, 3>(0, 3) = nHat;   // [n]×  (head-tail)
+			ad_tilde.template block<3, 3>(3, 0) = nHat;   // [n]×  (tail-head)
+			// block<3,3>(3, 3) reste 0
+			return ad_tilde;
+		}
+
 		AdjointMatrix projector() const {
 			AdjointMatrix Ad = AdjointMatrix::Zero();
 			const Matrix3 R = m_rotation.matrix();
