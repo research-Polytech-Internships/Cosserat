@@ -157,26 +157,55 @@ inline void computeElementForceAndStiffnessFull(
             }
         }
 
-        // -- K_G += sum_alpha B_alpha^T * ad_{S^alpha} * B_alpha * dA --------
+        // -- K_G : geometric stiffness (Eq. 66 de Javadi & Chhabra 2025) ------
         //
-        // CORRECTION vs. ShellElementComputer:
-        //   Wrong (simple): -adMatrix(S)^T = adStarMatrix(S)   co-adjoint
-        //   Correct (full):  adMatrix(S)                        adjoint
+        //   K_eG^{ij} = -∫ N^i (ãd_{S^α})^T K̄_{eα}^j j̄_0 dA
         //
-        // Derivation: the geometric stiffness comes from
-        //   d/de <S^alpha, K_alpha delta_eta>|_{e=0} * Delta_eta
-        //   = <S^alpha, ad_{K_alpha Delta_eta} delta_eta>
-        //   = (B_alpha Delta_eta)^T * ad_{S^alpha}^T * delta_eta
-        //   (by Lie algebra duality: <a, [b,c]> = <ad_b^T a, c> = <-ad_a b, c>)
-        //   -> contribution to tangent: B_alpha^T * ad_{S^alpha} * B_alpha
+        // où ãd_γ est le *co-adjoint petit* (Eq. 9), satisfaisant la dualité
+        //   ãd_γ ξ = ad_ξ^T γ                                       (Eq. 80)
+        // démontrée dans l'Appendice B du papier.
         //
-        // Symmetrization: ad_{S} is generally not symmetric. We symmetrize
-        // 0.5*(K_G + K_G^T) to enforce symmetry at all configurations
-        // (the exact tangent is symmetric only at equilibrium).
+        // Différences clés vs. les versions précédentes (Simple et "Full" buggée) :
+        //   - Préfacteur : `N^i` (SCALAIRE) et non `(K̄_{eα}^i)^T` (matrice)
+        //   - Opérateur  : `(ãd_S)^T` (co-adjoint petit) et non `ad_S` ni `-ad_S^T`
+        //
+        // Par antisymétrie de ãd_S (tous blocs sont des hat) :
+        //   (ãd_S)^T = -ãd_S    ⟹    -N^i (ãd_S)^T K_α^j = +N^i ãd_S K_α^j
+        // On utilise cette forme équivalente, plus directe.
+        //
+        // NB — K_G est NON-symétrique hors équilibre (Remark 4 et Appendice C
+        // du papier). Le drapeau `symmetrize` est conservé pour les solveurs
+        // qui requièrent SPD, mais le défaut est désormais FALSE (la valeur
+        // par défaut du paramètre reste à `true` pour compat, mais on désactive
+        // ici car la formule correcte est déjà bien posée).
+        //
+        // Forme matricielle d'assemblage :
+        //   Soit P_α^{24×6} la matrice « préfacteur » telle que
+        //     P_α.block<6,6>(6i, 0) = N^i(x_g, y_g) * I_6
+        //   Alors le bloc (i,j) du K_G discret est :
+        //     K_G.block<6,6>(6i, 6j) = -N^i (ãd_S)^T K̄_α^j
+        //   et globalement :
+        //     K_G += -P_α * (ãd_S)^T * B[α] * dA
         for (int alpha = 0; alpha < 2; ++alpha) {
-            const Eigen::Matrix<double,6,6> adS = adMatrix(elem.S.col(alpha));
+            // Co-adjoint petit en convention liegroups [m(head, angular);
+            // n(tail, linear)] — `elem.S.col(alpha)` est déjà dans cette
+            // convention via ConstitutiveLawFull.
+            const Eigen::Matrix<double, 6, 6> adTildeS =
+                SE3d::computeSmallCoAd(elem.S.col(alpha));
+
+            // Matrice préfacteur 24×6 : P.block(6i, 0) = N^i * I_6
+            Eigen::Matrix<double, DOF_PER_ELEM, 6> P =
+                Eigen::Matrix<double, DOF_PER_ELEM, 6>::Zero();
+            for (int i = 0; i < NODES_PER_ELEM; ++i) {
+                const double Ni = shapeFunction(i, xi, eta);
+                P.template block<6, 6>(6 * i, 0) =
+                    Ni * Eigen::Matrix<double, 6, 6>::Identity();
+            }
+
+            // K_G^α = -P (ãd_S)^T B[α] dA   (forme Eq. 66)
+            // ou équivalent par antisymétrie : K_G^α = +P ãd_S B[α] dA
             Eigen::Matrix<double, DOF_PER_ELEM, DOF_PER_ELEM> KG_alpha =
-                B[alpha].transpose() * adS * B[alpha] * dA;
+                -P * adTildeS.transpose() * B[alpha] * dA;
 
             if (symmetrize)
                 KG_alpha = 0.5 * (KG_alpha + KG_alpha.transpose());

@@ -39,13 +39,13 @@ void CosseratShellForceField<DataTypes>::init()
 {
     sofa::core::behavior::ForceField<DataTypes>::init();
 
-    // ── Build constitutive tensors ─────────────────────────────────────
-    ShellMaterialParams params;
+    // ── Build constitutive tensors (Full = isotropic/orthotropic + cyl) ─
+    IsotropicParams params;
     params.E     = static_cast<Scalar>(d_youngModulus.getValue());
     params.nu    = static_cast<Scalar>(d_poissonRatio.getValue());
     params.h     = static_cast<Scalar>(d_thickness.getValue());
     params.kappa = static_cast<Scalar>(d_shearCorrectionFactor.getValue());
-    m_tensors = computeConstitutiveTensors(params);
+    m_tensors = computeConstitutiveTensorsFull(params);
 
     // ── Determine rest position ────────────────────────────────────────
     const VecCoord* restPos = nullptr;
@@ -149,7 +149,8 @@ void CosseratShellForceField<DataTypes>::addForce(
         const auto nodes = getElementNodes(xv, e);
 
         // ── Compute element force and stiffness ───────────────────────────
-        computeElementForceAndStiffness(nodes, m_elements[e], m_tensors, m_elemStates[e]);
+        // K_M correct + K_G aligné Eq. 66 (Javadi & Chhabra 2025) via ãd_S
+        computeElementForceAndStiffnessFull(nodes, m_elements[e], m_tensors, m_elemStates[e]);
 
         // ── Scatter element force to global vector ─────────────────────────
         const auto& ids = m_elements[e].nodeIds;
@@ -246,16 +247,14 @@ SReal CosseratShellForceField<DataTypes>::getPotentialEnergy(
 
     for (std::size_t e = 0; e < m_elements.size(); ++e) {
         const auto nodes = getElementNodes(xv, e);
-        ShellElementCurrent state;
-        computeElementForceAndStiffness(nodes, m_elements[e], m_tensors, state);
+        ShellElementCurrentFull state;
+        // ShellElementCurrentFull stocke directement `strainEnergy = ½ Σ_α ⟨S^α, E_α⟩`
+        // (Eq. 42 du papier). On l'utilise directement, pondéré par l'aire de
+        // l'élément ≈ Σ_g j_0^g * w_g ≈ 4 · j0_centroid pour un maillage régulier.
+        computeElementForceAndStiffnessFull(nodes, m_elements[e], m_tensors, state);
 
-        // W += ½ ∫ ⟨E, S⟩ j_0 dA  (approximated with Gauss integration)
-        // For constant strains: W_e ≈ ½ j_0 * A_e * ⟨E, S⟩
-        //   where A_e = Σ_g j_0^g * w_g ≈ 4 * j0_centroid (for uniform mesh)
-        const double A_e = 4.0 * m_elements[e].j0;  // approximate element area
-        for (int alpha = 0; alpha < 2; ++alpha) {
-            W += 0.5 * A_e * state.E.col(alpha).dot(state.S.col(alpha));
-        }
+        const double A_e = 4.0 * m_elements[e].j0;
+        W += A_e * state.strainEnergy;
     }
 
     return W;

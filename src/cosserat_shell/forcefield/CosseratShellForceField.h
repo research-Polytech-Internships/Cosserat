@@ -22,8 +22,8 @@
 
 // ── Shell includes ─────────────────────────────────────────────────────────
 #include <cosserat_shell/fem/ShellElement.h>
-#include <cosserat_shell/fem/ShellElementComputer.h>
-#include <cosserat_shell/fem/ConstitutiveLaw.h>
+#include <cosserat_shell/fem/ShellElementComputerFull.h>  // K_G aligné Eq. 66 (papier)
+#include <cosserat_shell/fem/ConstitutiveLawFull.h>
 
 // ── Standard ───────────────────────────────────────────────────────────────
 #include <vector>
@@ -152,7 +152,7 @@ public:
     }
 
     /// Current element state (valid after last addForce() call)
-    [[nodiscard]] const ShellElementCurrent& getElementCurrent(std::size_t e) const {
+    [[nodiscard]] const ShellElementCurrentFull& getElementCurrent(std::size_t e) const {
         return m_elemStates[e];
     }
 
@@ -188,10 +188,10 @@ private:
     std::vector<ShellElementRef> m_elements;
 
     /// Current element state (updated each addForce() call)
-    mutable std::vector<ShellElementCurrent> m_elemStates;
+    mutable std::vector<ShellElementCurrentFull> m_elemStates;
 
     /// Constitutive tensors (rebuilt when material params change)
-    ConstitutiveTensors m_tensors;
+    ConstitutiveTensorsFull m_tensors;
 
     /// Cached kFactor for addDForce
     SReal m_kFactor{1.0};
