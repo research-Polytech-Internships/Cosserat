@@ -165,6 +165,16 @@ class CosseratBase(Sofa.Prefab):
         tab_edges = generate_edge_list(self.frames3D)
         return addEdgeCollision(self.cosserat_frame, self.frames3D, tab_edges)
 
+    def add_point_collision_model(self, node_name: str = "CollisionPoints") -> "Sofa.Core.Node":
+        """Public wrapper: add a point-based collision model (see
+        :meth:`_add_point_collision_model`)."""
+        return self._add_point_collision_model(node_name)
+
+    def add_sliding_points(self) -> "Sofa.Core.Node":
+        """Public wrapper: add sliding points on the cosserat frame (see
+        :meth:`_add_sliding_points`)."""
+        return self._add_sliding_points()
+
     def _add_point_collision_model(
         self, node_name: str = "CollisionPoints"
     ) -> "Sofa.Core.Node":
@@ -372,7 +382,7 @@ def createScene(rootNode):
     rootNode.findData("gravity").value = [0.0, -9.81, 0.0]
     rootNode.addObject("BackgroundSetting", color="0 0.168627 0.211765")
     rootNode.addObject("FreeMotionAnimationLoop")
-    rootNode.addObject("GenericConstraintSolver", tolerance=1e-5, maxIterations=5e2)
+    rootNode.addObject("BlockGaussSeidelConstraintSolver", tolerance=1e-5, maxIterations=5e2)
     rootNode.addObject("Camera", position="-35 0 280", lookAt="0 0 0")
 
     solverNode = rootNode.addChild("solverNode")

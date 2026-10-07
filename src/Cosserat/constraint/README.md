@@ -99,7 +99,7 @@ Constraints work closely with other components in the Cosserat plugin:
 def createScene(rootNode):
     # Configure animation and solver components for constraints
     rootNode.addObject("FreeMotionAnimationLoop")
-    rootNode.addObject("GenericConstraintSolver", tolerance=1e-5, maxIterations=5e2)
+    rootNode.addObject("BlockGaussSeidelConstraintSolver", tolerance=1e-5, maxIterations=5e2)
     
     solverNode = rootNode.addChild("solverNode")
     solverNode.addObject(
