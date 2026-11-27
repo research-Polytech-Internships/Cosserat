@@ -98,6 +98,8 @@ set(HEADER_FILES
   ${SRC_ROOT_DIR}/mapping/StaggeredCosseratMapping.h
   ${SRC_ROOT_DIR}/mapping/KinematicChainMapping.h
   ${SRC_ROOT_DIR}/mapping/KinematicChainMapping.inl
+  ${SRC_ROOT_DIR}/mapping/FrameBiasAcceleration.h
+  ${SRC_ROOT_DIR}/mapping/CosseratBiasForceField.h
 )
 set(SOURCE_FILES
     ${SRC_ROOT_DIR}/initCosserat.cpp
@@ -131,6 +133,7 @@ set(SOURCE_FILES
     ${SRC_ROOT_DIR}/engine/PainlessBeamForceField.cpp
     ${SRC_ROOT_DIR}/mapping/StaggeredCosseratMapping.cpp
     ${SRC_ROOT_DIR}/mapping/KinematicChainMapping.cpp
+    ${SRC_ROOT_DIR}/mapping/CosseratBiasForceField.cpp
 )
 
 sofa_find_package(SoftRobots QUIET)
