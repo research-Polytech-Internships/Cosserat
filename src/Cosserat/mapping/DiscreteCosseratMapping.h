@@ -47,6 +47,9 @@ using sofa::Data;
  * which are used to map between different representations of a Cosserat rod's
  * configuration and deformation.
  *
+ * @deprecated Use Strain2FramesCosseratMapping. This component will be removed
+ * in a future release.
+ *
  * @tparam TIn1 The first input type for the mapping
  * @tparam TIn2 The second input type for the mapping
  * @tparam TOut The output type for the mapping

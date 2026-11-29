@@ -498,6 +498,7 @@ namespace Cosserat{
     // Register in the Factory
     void registerDiscreteCosseratMapping(sofa::core::ObjectFactory* factory){
         factory->registerObjects(sofa::core::ObjectRegistrationData(
+            "Deprecated, will be removed in a future release: use Strain2FramesCosseratMapping instead. "
             "This component facilitates the creation of Cosserat Cables in SOFA simulations. It takes two mechanical"
             "objects as inputs: the rigid base of the beam (with 6 degrees of freedom) and the local coordinates of the beam. Using "
             "these inputs, the component computes and outputs the mechanical positions of the beam in global coordinates. "

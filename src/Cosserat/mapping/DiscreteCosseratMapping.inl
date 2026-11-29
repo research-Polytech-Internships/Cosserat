@@ -90,6 +90,9 @@ namespace Cosserat::mapping {
 
     template <class TIn1, class TIn2, class TOut>
     void DiscreteCosseratMapping<TIn1, TIn2, TOut>::doBaseCosseratInit() {
+        msg_warning() << "DiscreteCosseratMapping is deprecated and will be removed in a future release. "
+                         "Use Strain2FramesCosseratMapping instead: it takes the same inputs, outputs and Data.";
+
         // (SOFA deleted setColorScheme/reinit; build the palette via the
         //  string constructor instead.)
         m_colorMap = sofa::helper::ColorMap(256, "Blue to Red");
