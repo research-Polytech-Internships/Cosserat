@@ -81,7 +81,7 @@ pluginList = [
     "Sofa.Component.Mass",
     "Sofa.Component.Topology.Container.Dynamic",
     "Sofa.Component.Topology.Container.Grid",
-    "Sofa.Component.ODESolver.Backward",
+    "Sofa.Component.IntegrationScheme.Backward",
     "Sofa.Component.Mapping.Linear",
     "Sofa.Component.Mapping.NonLinear",
     "Sofa.Component.Topology.Mapping",

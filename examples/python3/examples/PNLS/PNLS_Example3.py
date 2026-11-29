@@ -10,7 +10,6 @@ __copyright__ = "(c) 2021,Inria"
 __date__ = "Jan, 17 2022"
 
 import Sofa
-from cosserat.cosseratObject import Cosserat
 from cosserat.nonLinearCosserat import NonLinearCosserat as nonCosserat
 from cosserat.usefulFunctions import buildEdges, pluginList, BuildCosseratGeometry
 from math import sqrt
@@ -97,19 +96,20 @@ def createScene(rootNode):
                                                    'hideInteractionForceFields hideWireframe showMechanicalMappings')
     rootNode.dt.value = 0.02
     rootNode.gravity.value = [0., 0., 0.]
+    rootNode.addObject('DefaultAnimationLoop')
     rootNode.addObject('BackgroundSetting', color='1 1 1')
 
     solverNode = rootNode.addChild('solverNode')
-    solverNode.addObject('EulerImplicitSolver', rayleighStiffness=0, rayleighMass='0.',
+    solverNode.addObject('EulerImplicitIntegrationScheme', rayleighStiffness=0, rayleighMass='0.',
                          firstOrder=firstOrder)
     solverNode.addObject('SparseLDLSolver', name='solver', template="CompressedRowSparseMatrixd")
 
     needCollisionModel = 0  # use this if the collision model if the beam will interact with another object
-    nonLinearCosserat = solverNode.addChild(
-        nonCosserat(parent=solverNode, cosseratGeometry=nonLinearConfig, useCollisionModel=needCollisionModel,
-                    name="cosserat", radius=Rb, youngModulus=YM, legendreControlPoints=initialStrain,
-                    order=LegendrePolyOrder, inertialParams=inertialParams, showObject='1',
-                    activatedMMM=True))
+    # the prefab adds itself to its parent
+    nonLinearCosserat = nonCosserat(parent=solverNode, cosseratGeometry=nonLinearConfig,
+                                    useCollisionModel=needCollisionModel, name="cosserat", radius=Rb, youngModulus=YM,
+                                    legendreControlPoints=initialStrain, order=LegendrePolyOrder,
+                                    inertialParams=inertialParams, showObject='1', activatedMMM=True)
     beamFrame = nonLinearCosserat.cosseratFrame
 
     # @todo attach the end effector of the beam with a control point

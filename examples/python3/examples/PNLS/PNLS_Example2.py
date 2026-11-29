@@ -10,7 +10,6 @@ __copyright__ = "(c) 2021,Inria"
 __date__ = "Jan, 17 2022"
 
 import Sofa
-from cosserat.cosseratObject import Cosserat
 from cosserat.nonLinearCosserat import NonLinearCosserat as nonCosserat
 from cosserat.usefulFunctions import buildEdges, pluginList, BuildCosseratGeometry
 from math import sqrt
@@ -79,10 +78,11 @@ def createScene(rootNode):
                                                    'hideInteractionForceFields hideWireframe showMechanicalMappings')
     rootNode.dt.value = 0.02
     rootNode.gravity.value = [0., 0., 0.]
+    rootNode.addObject('DefaultAnimationLoop')
     rootNode.addObject('Camera', position="-35 0 280", lookAt="0 0 0")
 
     solverNode = rootNode.addChild('solverNode')
-    solverNode.addObject('EulerImplicitSolver', rayleighStiffness=0, rayleighMass='0.',
+    solverNode.addObject('EulerImplicitIntegrationScheme', rayleighStiffness=0, rayleighMass='0.',
                          firstOrder=firstOrder)
     solverNode.addObject('SparseLDLSolver', name='solver', template="CompressedRowSparseMatrixd")
 
@@ -94,6 +94,9 @@ def createScene(rootNode):
     cosseratNode = nonLinearCosserat.legendreControlPointsNode
    
     beamFrame = nonLinearCosserat.cosseratFrame
+    # Quasi-static solve under a large load: without the (partial) geometric stiffness of the mapping, the iterations
+    # leave the equilibrium some hundred steps after the end of the load ramp.
+    beamFrame.cosseratMapping.geometricStiffness.value = True
 
     constForce = beamFrame.addObject('ConstantForceField', name='constForce', showArrowSize=1.e-5,
                                      indices=nonLinearConfig['nbFramesF'], forces=F1)

@@ -56,4 +56,5 @@ def buildMState(sizeAbscissa=6, polyDegree=5):
 # for i in range(4):
 #     print(f'===> {legendrePoly(i, 0.99)}')
 
-drawLegendre()
+if __name__ == "__main__":
+    drawLegendre()
