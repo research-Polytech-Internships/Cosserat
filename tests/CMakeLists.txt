@@ -19,6 +19,7 @@ set(SOURCE_FILES
     unit/CosseratSlidingConstraintResolutionTest.cpp
     unit/BeamHookeLawForceFieldRayleighTest.cpp
     unit/CosseratMappingKinematicsTest.cpp
+    unit/LegendrePolynomialsMappingTest.cpp
 )
 
     add_executable(${PROJECT_NAME} ${HEADER_FILES} ${SOURCE_FILES})
