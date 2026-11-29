@@ -28,6 +28,7 @@ using namespace sofa::defaulttype;
 namespace Cosserat::mapping
 {
     template class SOFA_COSSERAT_API LegendrePolynomialsMapping< sofa::defaulttype::Vec3Types, sofa::defaulttype::Vec3Types >;
+    template class SOFA_COSSERAT_API LegendrePolynomialsMapping< sofa::defaulttype::Vec6Types, sofa::defaulttype::Vec6Types >;
 }
 
 namespace Cosserat
@@ -38,7 +39,8 @@ namespace Cosserat
             "Strains given by a Legendre series: the input control points are the coefficients, each output point "
             "is the value of the series at one abscissa (used for the sections of Strain2FramesCosseratMapping, "
             "whose strain stays constant inside each section).")
-                .add<mapping::LegendrePolynomialsMapping<Vec3Types, Vec3Types>>());
+                .add<mapping::LegendrePolynomialsMapping<Vec3Types, Vec3Types>>()
+                .add<mapping::LegendrePolynomialsMapping<Vec6Types, Vec6Types>>());
     }
 
 } // namespace cosserat

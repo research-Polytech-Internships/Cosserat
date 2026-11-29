@@ -1,14 +1,15 @@
 /******************************************************************************
  * Cosserat plugin — LegendrePolynomialsMapping                               *
  *                                                                            *
- * Mapping alone: values, applyJ / applyJT (forces and constraints), refusal  *
- * of inconsistent data.                                                      *
+ * Mapping alone (Vec3 and Vec6): values, applyJ / applyJT (forces and        *
+ * constraints), refusal of inconsistent data.                                *
  *                                                                            *
  * Whole chain  coefficients -> LegendrePolynomialsMapping -> strains         *
  * -> Strain2FramesCosseratMapping -> frames, with BeamHookeLawForceField on  *
  * the strains: static equilibrium of a cantilever compared with reference    *
  * solutions (end moment, small end force, elastica), convergence with the    *
- * number of polynomials and of sections.                                     *
+ * number of polynomials and of sections. With Vec6: end moment, axial and    *
+ * transverse end forces (stretch and shear).                                 *
  ******************************************************************************/
 
 #include <Cosserat/forcefield/standard/BeamHookeLawForceField.h>
@@ -41,12 +42,11 @@ namespace
 using sofa::component::statecontainer::MechanicalObject;
 using sofa::defaulttype::Rigid3Types;
 using sofa::defaulttype::Vec3Types;
+using sofa::defaulttype::Vec6Types;
 using Vec3 = sofa::type::Vec3;
-using LegendreMapping = Cosserat::mapping::LegendrePolynomialsMapping<Vec3Types, Vec3Types>;
-using FramesMapping = Cosserat::mapping::Strain2FramesCosseratMapping<Vec3Types, Rigid3Types, Rigid3Types>;
-using HookeLaw = sofa::component::forcefield::BeamHookeLawForceField<Vec3Types>;
+template<class DataTypes>
+using LegendreMappingOf = Cosserat::mapping::LegendrePolynomialsMapping<DataTypes, DataTypes>;
 using ComponentState = sofa::core::objectmodel::ComponentState;
-using StrainState = MechanicalObject<Vec3Types>;
 using RigidState = MechanicalObject<Rigid3Types>;
 
 namespace vec_id = sofa::core::vec_id;
@@ -70,12 +70,19 @@ double legendre(const unsigned int n, const double x)
 // The mapping alone
 // ---------------------------------------------------------------------------------------------------------------
 
+template<class DataTypes>
 struct MappingRig
 {
+    using VecCoord = typename DataTypes::VecCoord;
+    using VecDeriv = typename DataTypes::VecDeriv;
+    using MatrixDeriv = typename DataTypes::MatrixDeriv;
+    using State = MechanicalObject<DataTypes>;
+    using Mapping = LegendreMappingOf<DataTypes>;
+
     sofa::simulation::Node::SPtr root;
-    StrainState::SPtr coefficients;
-    StrainState::SPtr values;
-    LegendreMapping::SPtr mapping;
+    typename State::SPtr coefficients;
+    typename State::SPtr values;
+    typename Mapping::SPtr mapping;
 
     std::mt19937 generator{4321};
 
@@ -84,11 +91,11 @@ struct MappingRig
         root = sofa::simulation::getSimulation()->createNewNode("root");
         auto parent = root->createChild("coefficients");
         auto child = parent->createChild("values");
-        coefficients = sofa::core::objectmodel::New<StrainState>();
+        coefficients = sofa::core::objectmodel::New<State>();
         parent->addObject(coefficients);
-        values = sofa::core::objectmodel::New<StrainState>();
+        values = sofa::core::objectmodel::New<State>();
         child->addObject(values);
-        mapping = sofa::core::objectmodel::New<LegendreMapping>();
+        mapping = sofa::core::objectmodel::New<Mapping>();
         child->addObject(mapping);
         mapping->setModels(coefficients.get(), values.get());
         mapping->d_order.setValue(order);
@@ -103,26 +110,26 @@ struct MappingRig
 
     ~MappingRig() { sofa::simulation::node::unload(root); }
 
-    Vec3Types::VecDeriv random(const std::size_t size)
+    VecDeriv random(const std::size_t size)
     {
         std::uniform_real_distribution<double> distribution(-1.0, 1.0);
-        Vec3Types::VecDeriv v(size);
+        VecDeriv v(size);
         for (auto &item : v)
-            for (unsigned int j = 0; j < 3; ++j)
+            for (unsigned int j = 0; j < DataTypes::deriv_total_size; ++j)
                 item[j] = distribution(generator);
         return v;
     }
 
     bool isValid() const { return mapping->d_componentState.getValue() != ComponentState::Invalid; }
 
-    Vec3Types::VecCoord apply()
+    VecCoord apply()
     {
         mapping->apply(sofa::core::mechanicalparams::defaultInstance(), *values->write(vec_id::write_access::position),
                        *coefficients->read(vec_id::read_access::position));
         return values->read(vec_id::read_access::position)->getValue();
     }
 
-    Vec3Types::VecDeriv applyJ()
+    VecDeriv applyJ()
     {
         mapping->applyJ(sofa::core::mechanicalparams::defaultInstance(), *values->write(vec_id::write_access::velocity),
                         *coefficients->read(vec_id::read_access::velocity));
@@ -130,40 +137,44 @@ struct MappingRig
     }
 
     /// Adds J^T childForces to parentForces
-    void applyJT(const Vec3Types::VecDeriv &childForces, Vec3Types::VecDeriv &parentForces)
+    void applyJT(const VecDeriv &childForces, VecDeriv &parentForces)
     {
-        sofa::Data<Vec3Types::VecDeriv> in, out;
+        sofa::Data<VecDeriv> in, out;
         in.setValue(childForces);
         out.setValue(parentForces);
         mapping->applyJT(sofa::core::mechanicalparams::defaultInstance(), out, in);
         parentForces = out.getValue();
     }
 
-    void applyJT(const Vec3Types::MatrixDeriv &childRows, sofa::Data<Vec3Types::MatrixDeriv> &parentRows)
+    void applyJT(const MatrixDeriv &childRows, sofa::Data<MatrixDeriv> &parentRows)
     {
-        sofa::Data<Vec3Types::MatrixDeriv> in;
+        sofa::Data<MatrixDeriv> in;
         in.setValue(childRows);
         mapping->applyJT(sofa::core::constraintparams::defaultInstance(), parentRows, in);
     }
 };
 
+template<class DataTypes>
 class LegendrePolynomialsMappingTest : public sofa::testing::BaseTest
 {
 };
 
+using StrainTypes = ::testing::Types<Vec3Types, Vec6Types>;
+TYPED_TEST_SUITE(LegendrePolynomialsMappingTest, StrainTypes);
+
 const std::vector<double> sectionEnds{0.123, 0.2, 0.35, 0.6, 0.8, 0.9, 1.0}; // the first value is not used
 
-TEST_F(LegendrePolynomialsMappingTest, polynomialsMatchTheirClosedForm)
+TYPED_TEST(LegendrePolynomialsMappingTest, polynomialsMatchTheirClosedForm)
 {
     for (const double x : {-1.0, -0.7, -0.2, 0.0, 0.3, 0.55, 1.0})
         for (unsigned int n = 0; n <= 5; ++n)
-            EXPECT_NEAR(LegendreMapping::legendrePoly(n, x), legendre(n, x), 1e-14) << "P_" << n << "(" << x << ")";
+            EXPECT_NEAR(LegendreMappingOf<TypeParam>::legendrePoly(n, x), legendre(n, x), 1e-14) << "P_" << n << "(" << x << ")";
 }
 
 /// Pins the meaning of the coefficients: output i is the series at abscissa i+1.
-TEST_F(LegendrePolynomialsMappingTest, outputIsTheSeriesAtTheFollowingAbscissa)
+TYPED_TEST(LegendrePolynomialsMappingTest, outputIsTheSeriesAtTheFollowingAbscissa)
 {
-    MappingRig rig(6, sectionEnds, 6);
+    MappingRig<TypeParam> rig(6, sectionEnds, 6);
     rig.mapping->init();
     ASSERT_TRUE(rig.isValid());
     const auto out = rig.apply();
@@ -171,16 +182,17 @@ TEST_F(LegendrePolynomialsMappingTest, outputIsTheSeriesAtTheFollowingAbscissa)
     ASSERT_EQ(out.size(), sectionEnds.size() - 1);
     for (std::size_t i = 0; i < out.size(); ++i)
     {
-        Vec3 expected(0, 0, 0);
+        typename TypeParam::Coord expected;
+        expected.clear();
         for (unsigned int j = 0; j < c.size(); ++j)
             expected += c[j] * legendre(j, sectionEnds[i + 1]);
         EXPECT_LT((out[i] - expected).norm(), 1e-13) << "output " << i;
     }
 }
 
-TEST_F(LegendrePolynomialsMappingTest, applyJIsTheDerivativeOfApply)
+TYPED_TEST(LegendrePolynomialsMappingTest, applyJIsTheDerivativeOfApply)
 {
-    MappingRig rig(5, sectionEnds, 5);
+    MappingRig<TypeParam> rig(5, sectionEnds, 5);
     rig.mapping->init();
     const auto c0 = rig.coefficients->read(vec_id::read_access::position)->getValue();
     const auto dc = rig.coefficients->read(vec_id::read_access::velocity)->getValue();
@@ -201,9 +213,9 @@ TEST_F(LegendrePolynomialsMappingTest, applyJIsTheDerivativeOfApply)
         EXPECT_LT((velocity[i] - (plus[i] - minus[i]) / (2 * t)).norm(), 1e-8) << "output " << i;
 }
 
-TEST_F(LegendrePolynomialsMappingTest, applyJTIsTheTransposeOfApplyJAndAccumulates)
+TYPED_TEST(LegendrePolynomialsMappingTest, applyJTIsTheTransposeOfApplyJAndAccumulates)
 {
-    MappingRig rig(5, sectionEnds, 5);
+    MappingRig<TypeParam> rig(5, sectionEnds, 5);
     rig.mapping->init();
     const auto dc = rig.coefficients->read(vec_id::read_access::velocity)->getValue();
     const auto velocity = rig.applyJ();
@@ -222,13 +234,13 @@ TEST_F(LegendrePolynomialsMappingTest, applyJTIsTheTransposeOfApplyJAndAccumulat
     EXPECT_NEAR(childPower, parentPower, 1e-12);
 }
 
-TEST_F(LegendrePolynomialsMappingTest, constraintsFollowTheForces)
+TYPED_TEST(LegendrePolynomialsMappingTest, constraintsFollowTheForces)
 {
-    MappingRig rig(4, sectionEnds, 4);
+    MappingRig<TypeParam> rig(4, sectionEnds, 4);
     rig.mapping->init();
     const auto h = rig.random(6);
 
-    Vec3Types::MatrixDeriv childRows;
+    typename TypeParam::MatrixDeriv childRows;
     {
         auto first = childRows.writeLine(0);
         first.addCol(1, h[1]);
@@ -236,19 +248,19 @@ TEST_F(LegendrePolynomialsMappingTest, constraintsFollowTheForces)
         auto second = childRows.writeLine(3);
         second.addCol(5, h[5]);
     }
-    sofa::Data<Vec3Types::MatrixDeriv> parentRows;
+    sofa::Data<typename TypeParam::MatrixDeriv> parentRows;
     rig.applyJT(childRows, parentRows);
 
     auto expect = [&](const unsigned int row, const std::vector<unsigned int> &children) {
-        Vec3Types::VecDeriv childForces(6);
+        typename TypeParam::VecDeriv childForces(6);
         for (const auto i : children)
             childForces[i] = h[i];
-        Vec3Types::VecDeriv expected(4);
+        typename TypeParam::VecDeriv expected(4);
         rig.applyJT(childForces, expected);
 
         const auto line = parentRows.getValue().readLine(row);
         ASSERT_NE(line, parentRows.getValue().end()) << "row " << row;
-        Vec3Types::VecDeriv obtained(4);
+        typename TypeParam::VecDeriv obtained(4);
         for (auto col = line.begin(); col != line.end(); ++col)
         {
             ASSERT_LT(col.index(), obtained.size());
@@ -261,9 +273,9 @@ TEST_F(LegendrePolynomialsMappingTest, constraintsFollowTheForces)
     expect(3, {5});
 }
 
-TEST_F(LegendrePolynomialsMappingTest, fewerControlPointsThanPolynomialsUseTheFirstOnes)
+TYPED_TEST(LegendrePolynomialsMappingTest, fewerControlPointsThanPolynomialsUseTheFirstOnes)
 {
-    MappingRig rig(5, sectionEnds, 2);
+    MappingRig<TypeParam> rig(5, sectionEnds, 2);
     {
         EXPECT_MSG_EMIT(Warning);
         rig.mapping->init();
@@ -273,22 +285,22 @@ TEST_F(LegendrePolynomialsMappingTest, fewerControlPointsThanPolynomialsUseTheFi
     const auto &c = rig.coefficients->read(vec_id::read_access::position)->getValue();
     for (std::size_t i = 0; i < out.size(); ++i)
         EXPECT_LT((out[i] - (c[0] + c[1] * sectionEnds[i + 1])).norm(), 1e-13);
-    Vec3Types::VecDeriv forces;
+    typename TypeParam::VecDeriv forces;
     rig.applyJT(rig.random(out.size()), forces);
     EXPECT_EQ(forces.size(), 2u);
 }
 
-TEST_F(LegendrePolynomialsMappingTest, moreControlPointsThanOutputPointsAreReported)
+TYPED_TEST(LegendrePolynomialsMappingTest, moreControlPointsThanOutputPointsAreReported)
 {
-    MappingRig rig(4, {0., 0.5, 1.}, 4);
+    MappingRig<TypeParam> rig(4, {0., 0.5, 1.}, 4);
     EXPECT_MSG_EMIT(Warning);
     rig.mapping->init();
     EXPECT_TRUE(rig.isValid());
 }
 
-TEST_F(LegendrePolynomialsMappingTest, moreControlPointsThanPolynomialsAreRefused)
+TYPED_TEST(LegendrePolynomialsMappingTest, moreControlPointsThanPolynomialsAreRefused)
 {
-    MappingRig rig(3, sectionEnds, 5);
+    MappingRig<TypeParam> rig(3, sectionEnds, 5);
     {
         EXPECT_MSG_EMIT(Error);
         rig.mapping->init();
@@ -303,16 +315,16 @@ TEST_F(LegendrePolynomialsMappingTest, moreControlPointsThanPolynomialsAreRefuse
     auto parentForces = previous;
     rig.applyJT(rig.random(6), parentForces);
     EXPECT_EQ(parentForces, previous);
-    Vec3Types::MatrixDeriv childRows;
-    childRows.writeLine(0).addCol(1, Vec3(1, 2, 3));
-    sofa::Data<Vec3Types::MatrixDeriv> parentRows;
+    typename TypeParam::MatrixDeriv childRows;
+    childRows.writeLine(0).addCol(1, rig.random(1)[0]);
+    sofa::Data<typename TypeParam::MatrixDeriv> parentRows;
     rig.applyJT(childRows, parentRows);
     EXPECT_TRUE(parentRows.getValue().begin() == parentRows.getValue().end());
 }
 
-TEST_F(LegendrePolynomialsMappingTest, controlPointsAddedAfterInitAreRefused)
+TYPED_TEST(LegendrePolynomialsMappingTest, controlPointsAddedAfterInitAreRefused)
 {
-    MappingRig rig(3, sectionEnds, 3);
+    MappingRig<TypeParam> rig(3, sectionEnds, 3);
     rig.mapping->init();
     ASSERT_TRUE(rig.isValid());
     rig.coefficients->resize(7);
@@ -322,13 +334,13 @@ TEST_F(LegendrePolynomialsMappingTest, controlPointsAddedAfterInitAreRefused)
     }
     EXPECT_FALSE(rig.isValid());
     rig.applyJ(); // silent, and no out-of-bounds access
-    Vec3Types::VecDeriv parentForces;
+    typename TypeParam::VecDeriv parentForces;
     rig.applyJT(rig.random(6), parentForces);
 }
 
-TEST_F(LegendrePolynomialsMappingTest, indicesBeyondTheOutputAreRefused)
+TYPED_TEST(LegendrePolynomialsMappingTest, indicesBeyondTheOutputAreRefused)
 {
-    MappingRig rig(3, sectionEnds, 3);
+    MappingRig<TypeParam> rig(3, sectionEnds, 3);
     rig.mapping->init();
     {
         const auto previous = rig.random(3);
@@ -338,15 +350,15 @@ TEST_F(LegendrePolynomialsMappingTest, indicesBeyondTheOutputAreRefused)
         EXPECT_EQ(parentForces, previous);
     }
     {
-        Vec3Types::MatrixDeriv childRows;
-        childRows.writeLine(0).addCol(8, Vec3(1, 2, 3));
-        sofa::Data<Vec3Types::MatrixDeriv> parentRows;
+        typename TypeParam::MatrixDeriv childRows;
+        childRows.writeLine(0).addCol(8, rig.random(1)[0]);
+        sofa::Data<typename TypeParam::MatrixDeriv> parentRows;
         EXPECT_MSG_EMIT(Error);
         rig.applyJT(childRows, parentRows);
     }
 }
 
-TEST_F(LegendrePolynomialsMappingTest, unusableAbscissaeAndOrderAreRefused)
+TYPED_TEST(LegendrePolynomialsMappingTest, unusableAbscissaeAndOrderAreRefused)
 {
     const double nan = std::numeric_limits<double>::quiet_NaN();
     struct Case
@@ -366,7 +378,7 @@ TEST_F(LegendrePolynomialsMappingTest, unusableAbscissaeAndOrderAreRefused)
     for (const auto &item : cases)
     {
         SCOPED_TRACE(item.name);
-        MappingRig rig(item.order, item.abscissae, 1);
+        MappingRig<TypeParam> rig(item.order, item.abscissae, 1);
         {
             EXPECT_MSG_EMIT(Error);
             EXPECT_NO_THROW(rig.mapping->init());
@@ -377,9 +389,9 @@ TEST_F(LegendrePolynomialsMappingTest, unusableAbscissaeAndOrderAreRefused)
     }
 }
 
-TEST_F(LegendrePolynomialsMappingTest, roundingErrorOnTheLastAbscissaIsAccepted)
+TYPED_TEST(LegendrePolynomialsMappingTest, roundingErrorOnTheLastAbscissaIsAccepted)
 {
-    MappingRig rig(3, {0., 0.5, 1.0 + 1e-12}, 2);
+    MappingRig<TypeParam> rig(3, {0., 0.5, 1.0 + 1e-12}, 2);
     {
         EXPECT_MSG_EMIT(Warning);
         EXPECT_NO_THROW(rig.mapping->init());
@@ -410,20 +422,35 @@ void setData(sofa::core::objectmodel::Base &object, const std::string &name, con
     data->setValue(value);
 }
 
+/// With Vec3 the stiffnesses are given (EI, GI). With Vec6 they come from a circular section of the given radius and
+/// Poisson's ratio, whose Young's modulus gives the same EI.
+template<class DataTypes>
 struct Cantilever
 {
+    using State = MechanicalObject<DataTypes>;
+    using LegendreMapping = LegendreMappingOf<DataTypes>;
+    using FramesMapping = Cosserat::mapping::Strain2FramesCosseratMapping<DataTypes, Rigid3Types, Rigid3Types>;
+    using HookeLaw = sofa::component::forcefield::BeamHookeLawForceField<DataTypes>;
+    static constexpr unsigned int N = DataTypes::deriv_total_size;
+
     static constexpr double length = 2.0;
     static constexpr double EI = 3.0;
     static constexpr double GI = 2.0;
+    static constexpr double radius = 0.4;
+    static constexpr double poisson = 0.25;
+
+    static double young() { return EI / (M_PI * std::pow(radius, 4) / 4); }
+    static double EA() { return young() * M_PI * radius * radius; }
+    static double GA() { return EA() / (2 * (1 + poisson)); }
 
     sofa::simulation::Node::SPtr root;
-    StrainState::SPtr coefficients;
-    StrainState::SPtr strains;
+    typename State::SPtr coefficients;
+    typename State::SPtr strains;
     RigidState::SPtr base;
     RigidState::SPtr frames;
-    LegendreMapping::SPtr legendreMapping;
-    FramesMapping::SPtr framesMapping;
-    HookeLaw::SPtr hooke;
+    typename LegendreMapping::SPtr legendreMapping;
+    typename FramesMapping::SPtr framesMapping;
+    typename HookeLaw::SPtr hooke;
     unsigned int order;
     std::size_t nbSections;
 
@@ -451,14 +478,14 @@ struct Cantilever
         auto baseNode = root->createChild("base");
         auto frameNode = strainNode->createChild("frames");
 
-        coefficients = sofa::core::objectmodel::New<StrainState>();
+        coefficients = sofa::core::objectmodel::New<State>();
         coefficientNode->addObject(coefficients);
         coefficients->resize(order);
 
-        strains = sofa::core::objectmodel::New<StrainState>();
+        strains = sofa::core::objectmodel::New<State>();
         strainNode->addObject(strains);
         strains->resize(sections);
-        strains->write(vec_id::write_access::restPosition)->setValue(Vec3Types::VecCoord(sections));
+        strains->write(vec_id::write_access::restPosition)->setValue(typename DataTypes::VecCoord(sections));
 
         legendreMapping = sofa::core::objectmodel::New<LegendreMapping>();
         strainNode->addObject(legendreMapping);
@@ -491,11 +518,23 @@ struct Cantilever
         for (std::size_t i = 0; i < sections; ++i)
             lengths << curvAbs[i + 1] - curvAbs[i] << " ";
         EXPECT_TRUE(hooke->findData("length")->read(lengths.str()));
-        EXPECT_TRUE(hooke->findData("useInertiaParams")->read("1"));
-        EXPECT_TRUE(hooke->findData("EI")->read(std::to_string(EI)));
-        EXPECT_TRUE(hooke->findData("GI")->read(std::to_string(GI)));
-        EXPECT_TRUE(hooke->findData("EA")->read("1"));
-        EXPECT_TRUE(hooke->findData("GA")->read("1"));
+        if constexpr (N == 3)
+        {
+            EXPECT_TRUE(hooke->findData("useInertiaParams")->read("1"));
+            EXPECT_TRUE(hooke->findData("EI")->read(std::to_string(EI)));
+            EXPECT_TRUE(hooke->findData("GI")->read(std::to_string(GI)));
+            EXPECT_TRUE(hooke->findData("EA")->read("1"));
+            EXPECT_TRUE(hooke->findData("GA")->read("1"));
+        }
+        else
+        {
+            std::ostringstream modulus;
+            modulus.precision(17);
+            modulus << young();
+            EXPECT_TRUE(hooke->findData("radius")->read(std::to_string(radius)));
+            EXPECT_TRUE(hooke->findData("youngModulus")->read(modulus.str()));
+            EXPECT_TRUE(hooke->findData("poissonRatio")->read(std::to_string(poisson)));
+        }
 
         legendreMapping->init();
         framesMapping->init();
@@ -508,7 +547,8 @@ struct Cantilever
     {
         auto x = sofa::helper::getWriteAccessor(*coefficients->write(vec_id::write_access::position));
         for (unsigned int j = 0; j < order; ++j)
-            x[j] = Vec3(c[3 * j], c[3 * j + 1], c[3 * j + 2]);
+            for (unsigned int k = 0; k < N; ++k)
+                x[j][k] = c[N * j + k];
     }
 
     /// Out-of-balance force on the coefficients under the wrench (force, torque; world frame) applied at the tip
@@ -526,7 +566,7 @@ struct Cantilever
                               {strains->read(vec_id::read_access::velocity)},
                               {base->read(vec_id::read_access::velocity)});
 
-        strains->write(vec_id::write_access::force)->setValue(Vec3Types::VecDeriv(nbSections));
+        strains->write(vec_id::write_access::force)->setValue(typename DataTypes::VecDeriv(nbSections));
         hooke->addForce(mparams, *strains->write(vec_id::write_access::force),
                         *strains->read(vec_id::read_access::position),
                         *strains->read(vec_id::read_access::velocity));
@@ -539,14 +579,14 @@ struct Cantilever
                                {base->write(vec_id::write_access::force)},
                                {frames->read(vec_id::read_access::force)});
 
-        coefficients->write(vec_id::write_access::force)->setValue(Vec3Types::VecDeriv(order));
+        coefficients->write(vec_id::write_access::force)->setValue(typename DataTypes::VecDeriv(order));
         legendreMapping->applyJT(mparams, *coefficients->write(vec_id::write_access::force),
                                  *strains->read(vec_id::read_access::force));
         const auto &f = coefficients->read(vec_id::read_access::force)->getValue();
-        Eigen::VectorXd r(3 * order);
+        Eigen::VectorXd r(N * order);
         for (unsigned int j = 0; j < order; ++j)
-            for (unsigned int k = 0; k < 3; ++k)
-                r[3 * j + k] = f[j][k];
+            for (unsigned int k = 0; k < N; ++k)
+                r[N * j + k] = f[j][k];
         return r;
     }
 
@@ -568,7 +608,7 @@ struct Cantilever
     /// Static equilibrium by Newton iterations with load stepping; returns the coefficients, frames up to date
     Eigen::VectorXd solve(const Rigid3Types::Deriv &tipWrench, const int loadSteps = 1)
     {
-        Eigen::VectorXd c = Eigen::VectorXd::Zero(3 * order);
+        Eigen::VectorXd c = Eigen::VectorXd::Zero(N * order);
         for (int load = 1; load <= loadSteps; ++load)
         {
             const Rigid3Types::Deriv wrench = tipWrench * (static_cast<double>(load) / loadSteps);
@@ -588,8 +628,11 @@ struct Cantilever
 
     Rigid3Types::Coord tip() const { return frames->read(vec_id::read_access::position)->getValue()[1]; }
 
-    Vec3Types::VecCoord strainValues() const { return strains->read(vec_id::read_access::position)->getValue(); }
+    typename DataTypes::VecCoord strainValues() const { return strains->read(vec_id::read_access::position)->getValue(); }
 };
+
+using CurvatureCantilever = Cantilever<Vec3Types>;
+using FullCantilever = Cantilever<Vec6Types>;
 
 /// Planar elastica: cantilever along x, dead load (0, -P) at the tip; theta'' = (P / EI) cos(theta),
 /// theta(0) = 0, theta'(L) = 0. Fourth order Runge-Kutta and bisection on theta'(0).
@@ -637,7 +680,7 @@ class LegendreCantileverTest : public sofa::testing::BaseTest
 /// Pure moment at the tip, perpendicular to the rod: circular arc of curvature M / EI, whatever the discretization.
 TEST_F(LegendreCantileverTest, endMomentGivesTheCircularArc)
 {
-    const double L = Cantilever::length, EI = Cantilever::EI;
+    const double L = CurvatureCantilever::length, EI = CurvatureCantilever::EI;
     const double angle = 2.0; // M L / EI
     const double M = angle * EI / L;
     const Vec3 axis = Vec3(0, 1, 1) / std::sqrt(2.0);
@@ -651,7 +694,7 @@ TEST_F(LegendreCantileverTest, endMomentGivesTheCircularArc)
                  {1, 1}, {5, 1}, {5, 3}, {5, 5}, {16, 4}})
     {
         SCOPED_TRACE(std::to_string(sections) + " sections, order " + std::to_string(order));
-        Cantilever rod(sections, order);
+        CurvatureCantilever rod(sections, order);
         rod.solve(wrench, 2);
         EXPECT_LT((rod.tip().getCenter() - expected).norm(), 1e-8);
         const auto q = rod.tip().getOrientation();
@@ -669,7 +712,7 @@ TEST_F(LegendreCantileverTest, endMomentGivesTheCircularArc)
 /// F L^3 / (4 EI) with a constant curvature (order 1).
 TEST_F(LegendreCantileverTest, smallEndForceFollowsBeamTheory)
 {
-    const double L = Cantilever::length, EI = Cantilever::EI;
+    const double L = CurvatureCantilever::length, EI = CurvatureCantilever::EI;
     const double F = 1e-5 * EI / (L * L);
     const double beam = F * L * L * L / (3 * EI);
     const Rigid3Types::Deriv wrench(Vec3(0, F, 0), Vec3(0, 0, 0));
@@ -681,11 +724,11 @@ TEST_F(LegendreCantileverTest, smallEndForceFollowsBeamTheory)
         for (const unsigned int order : {2u, 3u, 4u})
         {
             SCOPED_TRACE(std::to_string(sections) + " sections, order " + std::to_string(order));
-            Cantilever rod(sections, order);
+            CurvatureCantilever rod(sections, order);
             rod.solve(wrench);
             EXPECT_NEAR(rod.tip().getCenter()[1], discrete, 1e-7 * beam);
         }
-        Cantilever constantCurvature(sections, 1);
+        CurvatureCantilever constantCurvature(sections, 1);
         constantCurvature.solve(wrench);
         EXPECT_NEAR(constantCurvature.tip().getCenter()[1], 0.75 * beam, 1e-7 * beam);
     }
@@ -707,13 +750,13 @@ TEST_F(LegendreCantileverTest, elasticaReferenceMatchesPublishedValues)
 /// (for many sections), then with the number of sections at order 2 (for enough polynomials).
 TEST_F(LegendreCantileverTest, largeEndForceConvergesToTheElastica)
 {
-    const double L = Cantilever::length, EI = Cantilever::EI;
+    const double L = CurvatureCantilever::length, EI = CurvatureCantilever::EI;
     const double P = 5 * EI / (L * L);
     const Rigid3Types::Deriv wrench(Vec3(0, -P, 0), Vec3(0, 0, 0));
     const Elastica reference(P, L, EI);
 
     auto error = [&](const std::size_t sections, const unsigned int order) {
-        Cantilever rod(sections, order);
+        CurvatureCantilever rod(sections, order);
         rod.solve(wrench, 5);
         const auto tip = rod.tip().getCenter();
         EXPECT_NEAR(tip[2], 0.0, 1e-10);
@@ -742,9 +785,9 @@ TEST_F(LegendreCantileverTest, largeEndForceConvergesToTheElastica)
 /// F (L - s) / EI = F L / (2 EI) (P_0 - P_1)(2 s / L - 1) under a small end force, M / EI P_0 under an end moment.
 TEST_F(LegendreCantileverTest, coefficientsDescribeTheCurvatureAlongTheRod)
 {
-    const double L = Cantilever::length, EI = Cantilever::EI;
+    const double L = CurvatureCantilever::length, EI = CurvatureCantilever::EI;
     const double F = 1e-5 * EI / (L * L);
-    Cantilever force(5, 4);
+    CurvatureCantilever force(5, 4);
     const auto c = force.solve(Rigid3Types::Deriv(Vec3(0, F, 0), Vec3(0, 0, 0)));
     const double half = F * L / (2 * EI);
     Eigen::VectorXd expected = Eigen::VectorXd::Zero(c.size());
@@ -753,7 +796,7 @@ TEST_F(LegendreCantileverTest, coefficientsDescribeTheCurvatureAlongTheRod)
     EXPECT_LT((c - expected).norm(), 1e-7 * half) << c.transpose();
 
     const double M = 1.5 * EI / L;
-    Cantilever moment(5, 4);
+    CurvatureCantilever moment(5, 4);
     const auto cMoment = moment.solve(Rigid3Types::Deriv(Vec3(0, 0, 0), Vec3(0, 0, M)), 2);
     expected.setZero();
     expected[2] = M / EI;
@@ -764,14 +807,14 @@ TEST_F(LegendreCantileverTest, coefficientsDescribeTheCurvatureAlongTheRod)
 /// is the same, the coefficients are not.
 TEST_F(LegendreCantileverTest, evaluationAbscissaeChangeTheCoefficientsNotTheShape)
 {
-    const double L = Cantilever::length, EI = Cantilever::EI;
+    const double L = CurvatureCantilever::length, EI = CurvatureCantilever::EI;
     const Rigid3Types::Deriv wrench(Vec3(0, -3 * EI / (L * L), 0.5 * EI / (L * L)), Vec3(0.3, 0, 0));
 
-    Cantilever reference(8, 4);
+    CurvatureCantilever reference(8, 4);
     const auto c = reference.solve(wrench, 4);
     for (const auto evaluation : {Evaluation::RightEnd, Evaluation::Middle})
     {
-        Cantilever other(8, 4, evaluation);
+        CurvatureCantilever other(8, 4, evaluation);
         const auto cOther = other.solve(wrench, 4);
         EXPECT_LT((other.tip().getCenter() - reference.tip().getCenter()).norm(), 1e-8);
         const auto strains = reference.strainValues();
@@ -788,7 +831,7 @@ TEST_F(LegendreCantileverTest, intervalMinusOneOneKeepsTheStiffnessWellCondition
 {
     const Rigid3Types::Deriv noLoad(Vec3(0, 0, 0), Vec3(0, 0, 0));
     auto condition = [&](const Evaluation evaluation) {
-        Cantilever rod(64, 12, evaluation);
+        CurvatureCantilever rod(64, 12, evaluation);
         const auto J = rod.jacobian(Eigen::VectorXd::Zero(3 * rod.order), noLoad);
         const auto singular = Eigen::JacobiSVD<Eigen::MatrixXd>(J).singularValues();
         const double value = singular[0] / singular[singular.size() - 1];
@@ -798,6 +841,80 @@ TEST_F(LegendreCantileverTest, intervalMinusOneOneKeepsTheStiffnessWellCondition
     };
     EXPECT_LT(condition(Evaluation::MiddleOnMinusOneOne), 100);
     EXPECT_GT(condition(Evaluation::RightEnd), 1e8);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Vec6: torsion, bending, stretch and shear, each with its own series
+// ---------------------------------------------------------------------------------------------------------------
+
+using Vec6 = sofa::type::Vec<6, double>;
+
+TEST_F(LegendreCantileverTest, vec6EndMomentGivesTheCircularArcWithoutStretchOrShear)
+{
+    const double L = FullCantilever::length, EI = FullCantilever::EI;
+    const double angle = 2.0; // M L / EI
+    const double M = angle * EI / L;
+    const Vec3 axis = Vec3(0, 1, 1) / std::sqrt(2.0);
+    const double k = M / EI;
+    const Vec3 ex(1, 0, 0);
+    const Vec3 expected = ex * (std::sin(angle) / k) + axis.cross(ex) * ((1 - std::cos(angle)) / k);
+
+    for (const auto &[sections, order] : std::vector<std::pair<std::size_t, unsigned int>>{{1, 1}, {5, 3}, {16, 4}})
+    {
+        SCOPED_TRACE(std::to_string(sections) + " sections, order " + std::to_string(order));
+        FullCantilever rod(sections, order);
+        rod.solve(Rigid3Types::Deriv(Vec3(0, 0, 0), axis * M), 2);
+        EXPECT_LT((rod.tip().getCenter() - expected).norm(), 1e-8);
+        const Vec6 strainOfTheArc(0, axis[1] * k, axis[2] * k, 0, 0, 0);
+        for (const auto &strain : rod.strainValues())
+            EXPECT_LT((strain - strainOfTheArc).norm(), 1e-7) << strain;
+    }
+}
+
+TEST_F(LegendreCantileverTest, vec6AxialEndForceStretchesTheRod)
+{
+    const double L = FullCantilever::length, stretch = 0.1;
+    const Rigid3Types::Deriv wrench(Vec3(stretch * FullCantilever::EA(), 0, 0), Vec3(0, 0, 0));
+
+    for (const auto &[sections, order] : std::vector<std::pair<std::size_t, unsigned int>>{{1, 1}, {5, 3}, {16, 4}})
+    {
+        SCOPED_TRACE(std::to_string(sections) + " sections, order " + std::to_string(order));
+        FullCantilever rod(sections, order);
+        rod.solve(wrench);
+        EXPECT_LT((rod.tip().getCenter() - Vec3(L * (1 + stretch), 0, 0)).norm(), 1e-8);
+        for (const auto &strain : rod.strainValues())
+            EXPECT_LT((strain - Vec6(0, 0, 0, stretch, 0, 0)).norm(), 1e-8) << strain;
+    }
+}
+
+/// Small transverse end force: the deflection of the curvature-only rod (see smallEndForceFollowsBeamTheory), plus the
+/// shear F L / GA.
+TEST_F(LegendreCantileverTest, vec6SmallTransverseForceAddsShearToBending)
+{
+    const double L = FullCantilever::length, EI = FullCantilever::EI;
+    const double F = 1e-5 * EI / (L * L);
+    const double bending = F * L * L * L / (3 * EI);
+    const double shear = F * L / FullCantilever::GA();
+    ASSERT_GT(shear, 1e-2 * bending); // large enough to be seen
+
+    for (const std::size_t sections : {4, 8, 16})
+    {
+        const double h = L / static_cast<double>(sections);
+        for (const unsigned int order : {2u, 3u, 4u})
+        {
+            for (const unsigned int axis : {1u, 2u}) // the two bending planes
+            {
+                SCOPED_TRACE(std::to_string(sections) + " sections, order " + std::to_string(order) + ", axis " +
+                             std::to_string(axis));
+                Vec3 force(0, 0, 0);
+                force[axis] = F;
+                FullCantilever rod(sections, order);
+                rod.solve(Rigid3Types::Deriv(force, Vec3(0, 0, 0)));
+                EXPECT_NEAR(rod.tip().getCenter()[axis], bending * (1 - h * h / (4 * L * L)) + shear,
+                            1e-6 * bending);
+            }
+        }
+    }
 }
 
 } // namespace
