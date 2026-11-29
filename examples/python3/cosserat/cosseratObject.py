@@ -28,6 +28,13 @@ cosserat_config = {
 # @dataclass
 
 
+def hasIntegrationScheme(node):
+    """True if `node` or one of its ancestors already has an integration scheme."""
+    if any(obj.getClassName().endswith("IntegrationScheme") for obj in node.objects):
+        return True
+    return any(hasIntegrationScheme(parent) for parent in node.parents)
+
+
 class Cosserat(Sofa.Prefab):
     """ActuatedArm is a reusable sofa model of a S90 servo motor and the tripod actuation arm.
     Parameters:
@@ -134,11 +141,11 @@ class Cosserat(Sofa.Prefab):
             "radius",
         )
 
-        if self.parent.hasObject("EulerImplicitSolver") is False:
-            print("The code does not have parent EulerImplicite")
-            self.solverNode = self.addSolverNode()
-        else:
+        if hasIntegrationScheme(self.parent):
             self.solverNode = self.parent
+        else:
+            print("No integration scheme above the Cosserat node: adding the solvers to it")
+            self.solverNode = self.addSolvers()
 
         if "inertialParams" in kwargs:
             self.useInertiaParams = True
@@ -199,16 +206,19 @@ class Cosserat(Sofa.Prefab):
         slidingPoint.addObject("IdentityMapping")
         return slidingPoint
 
-    def addSolverNode(self):
-        solverNode = self.addChild("solverNode")
-        solverNode.addObject(
-            "EulerImplicitSolver", rayleighStiffness="0.2", rayleighMass="0.1"
+    def addSolvers(self):
+        """Add the solvers to the prefab node itself: the beam states are in its
+        children, so a solver in a separate child node would not integrate them."""
+        self.addObject(
+            "EulerImplicitIntegrationScheme",
+            rayleighStiffness="0.2",
+            rayleighMass="0.1",
         )
-        solverNode.addObject(
+        self.addObject(
             "SparseLDLSolver", name="solver", template="CompressedRowSparseMatrixd"
         )
-        solverNode.addObject("GenericConstraintCorrection")
-        return solverNode
+        self.addObject("GenericConstraintCorrection")
+        return self
 
     def addRigidBaseNode(self):
         rigidBaseNode = self.addChild("rigidBase")
@@ -340,7 +350,7 @@ def createScene(rootNode):
 
     solverNode = rootNode.addChild("solverNode")
     solverNode.addObject(
-        "EulerImplicitSolver", rayleighStiffness="0.2", rayleighMass="0.1"
+        "EulerImplicitIntegrationScheme", rayleighStiffness="0.2", rayleighMass="0.1"
     )
     solverNode.addObject(
         "SparseLDLSolver", name="solver", template="CompressedRowSparseMatrixd"
