@@ -10,6 +10,7 @@
 #include <sofa/core/Mapping.h>
 #include <sofa/core/config.h>
 #include <sofa/defaulttype/SolidTypes.h>
+#include <sofa/defaulttype/VecTypes.h>
 #include <sofa/helper/ColorMap.h>
 
 
@@ -27,6 +28,11 @@ namespace Cosserat::mapping {
 	 * The input DOFs c_j (control points) are the coefficients of a Legendre series; output point i is
 	 *
 	 *       out_i = sum_j c_j P_j(t_{i+1}),    t = curvAbscissa (values in [-1, 1], t_0 is not used).
+	 *
+	 * Each component has its own series, with the same polynomials. Two templates are available: Vec3 (torsion and
+	 * bending of a Cosserat rod: no stretch, no shear) and Vec6 (torsion, bending, stretch, shear y and z, in the
+	 * order of Strain2FramesCosseratMapping). With the latter mapping the stretch is measured from 1: null control
+	 * points give a straight, unstretched rod.
 	 *
 	 * The abscissae are chosen by the scene. For Cosserat rods (see nonLinearCosserat.py in the examples),
 	 * t_{i+1} = 2 s_mid / L - 1 with s_mid the middle of section i: the strain of a section is the value of the
@@ -98,6 +104,8 @@ namespace Cosserat::mapping {
 #if !defined(SOFA_COSSERAT_CPP_LegendrePolynomialsMapping)
 	extern template class SOFA_COSSERAT_API
 			LegendrePolynomialsMapping<sofa::defaulttype::Vec3Types, sofa::defaulttype::Vec3Types>;
+	extern template class SOFA_COSSERAT_API
+			LegendrePolynomialsMapping<sofa::defaulttype::Vec6Types, sofa::defaulttype::Vec6Types>;
 #endif
 
 } // namespace Cosserat::mapping

@@ -135,7 +135,8 @@ namespace Cosserat::mapping {
 		out.resize(sz);
 
 		for (std::size_t i = 0; i < sz; i++) {
-			Vec3 Xi(0.0, 0.0, 0.0);
+			Coord Xi;
+			Xi.clear();
 			for (unsigned int j = 0; j < in.size(); j++)
 				Xi += m_matOfCoeffs[i][j] * in[j];
 
@@ -154,7 +155,8 @@ namespace Cosserat::mapping {
 		const auto sz = m_matOfCoeffs.size();
 		velOut.resize(sz);
 		for (std::size_t i = 0; i < sz; ++i) {
-			Vec3 vel(0.0, 0.0, 0.0);
+			OutDeriv vel;
+			vel.clear();
 			for (unsigned int j = 0; j < velIn.size(); j++)
 				vel += m_matOfCoeffs[i][j] * velIn[j];
 			velOut[i] = vel;
