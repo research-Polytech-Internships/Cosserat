@@ -10,7 +10,6 @@ __copyright__ = "(c) 2021,Inria"
 __date__ = "Jan, 17 2022"
 
 import Sofa
-from cosserat.cosseratObject import Cosserat
 from cosserat.nonLinearCosserat import NonLinearCosserat as nonCosserat
 from cosserat.usefulFunctions import buildEdges, pluginList, BuildCosseratGeometry
 from math import sqrt
@@ -80,7 +79,7 @@ def createScene(rootNode):
 
 
     solverNode = rootNode.addChild('solverNode')
-    solverNode.addObject('EulerImplicitSolver', rayleighStiffness=rayleighStiffness, rayleighMass='0.',
+    solverNode.addObject('EulerImplicitIntegrationScheme', rayleighStiffness=rayleighStiffness, rayleighMass='0.',
                          firstOrder=firstOrder)
     solverNode.addObject('SparseLDLSolver', name='solver', template="CompressedRowSparseMatrixd")
 
