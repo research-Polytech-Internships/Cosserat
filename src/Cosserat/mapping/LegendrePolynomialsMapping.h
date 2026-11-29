@@ -17,8 +17,6 @@ namespace Cosserat::mapping {
 	using sofa::Data;
 	using sofa::core::objectmodel::BaseContext;
 	using sofa::defaulttype::SolidTypes;
-	using sofa::type::Matrix3;
-	using sofa::type::Matrix4;
 	using sofa::type::vector;
 	using std::get;
 
@@ -26,8 +24,17 @@ namespace Cosserat::mapping {
 	 * \class LegendrePolynomialsMapping
 	 * @brief Computes positions based on Legendre polynomials coefficients.
 	 *
-	 * Expresses continuous positions as a linear combination of Legendre polynomials
-	 * evaluated at continuous abscissas, driven by polynomial coefficients as input DOFs.
+	 * The input DOFs c_j (control points) are the coefficients of a Legendre series; output point i is
+	 *
+	 *       out_i = sum_j c_j P_j(t_{i+1}),    t = curvAbscissa (values in [-1, 1], t_0 is not used).
+	 *
+	 * The abscissae are chosen by the scene. For Cosserat rods (see nonLinearCosserat.py in the examples),
+	 * t_{i+1} = 2 s_mid / L - 1 with s_mid the middle of section i: the strain of a section is the value of the
+	 * series at its middle, and it stays constant inside the section. The interval [-1, 1] keeps the system
+	 * well conditioned when 'order' grows, unlike s / L in [0, 1].
+	 *
+	 * The number of control points must not exceed 'order' (number of polynomials): otherwise an error is
+	 * reported and the mapping is disabled.
 	 */
 
 	template<class TIn, class TOut>
@@ -50,15 +57,21 @@ namespace Cosserat::mapping {
 		typedef typename In::VecDeriv InVecDeriv;
 		typedef typename In::MatrixDeriv InMatrixDeriv;
 		typedef typename Coord::value_type Real;
+		using ComponentState = sofa::core::objectmodel::ComponentState;
 
-		Data<unsigned int> d_order; ///< The order of Legendre polynomials
-		Data<vector<double>> d_vectorOfCurvilinearAbscissa;
+		Data<unsigned int> d_order; ///< Number of Legendre polynomials (degrees 0 to order-1)
+		Data<vector<double>> d_vectorOfCurvilinearAbscissa; ///< Evaluation abscissae in [-1, 1], the first is skipped
 
 	protected:
 		LegendrePolynomialsMapping();
 
 		~LegendrePolynomialsMapping() override = default;
-		vector<vector<double>> m_matOfCoeffs;
+		vector<vector<double>> m_matOfCoeffs; ///< P_j(t_{i+1}): one row per output point, 'order' columns
+
+		/// Fills m_matOfCoeffs; false (with an error message) if 'order' or 'curvAbscissa' cannot be used
+		bool computeCoefficients();
+		/// false if the mapping is disabled, or if the input state holds more control points than polynomials
+		bool checkInputSize(std::size_t nbControlPoints);
 
 	public:
 		/// Compute the local coordinates based on the current output coordinates.
@@ -83,7 +96,7 @@ namespace Cosserat::mapping {
 	};
 
 #if !defined(SOFA_COSSERAT_CPP_LegendrePolynomialsMapping)
-	extern template class SOFA_SOFARIGID_API
+	extern template class SOFA_COSSERAT_API
 			LegendrePolynomialsMapping<sofa::defaulttype::Vec3Types, sofa::defaulttype::Vec3Types>;
 #endif
 

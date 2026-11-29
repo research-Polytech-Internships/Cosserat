@@ -35,8 +35,9 @@ namespace Cosserat
     // Register in the Factory
     void registerLegendrePolynomialsMapping(sofa::core::ObjectFactory* factory) {
         factory->registerObjects(sofa::core::ObjectRegistrationData(
-            "In contrast to the DiscreteCosseratMapping component, which employs a constant curvature "
-            "formulation, this component utilizes Legendre polynomials to enable a variable curvature formulation.")
+            "Strains given by a Legendre series: the input control points are the coefficients, each output point "
+            "is the value of the series at one abscissa (used for the sections of Strain2FramesCosseratMapping, "
+            "whose strain stays constant inside each section).")
                 .add<mapping::LegendrePolynomialsMapping<Vec3Types, Vec3Types>>());
     }
 
