@@ -26,6 +26,7 @@
 #include <Cosserat/mapping/TwoNodeElement.h>
 #include <sofa/core/Mapping.h>
 #include <sofa/helper/ColorMap.h>
+#include <sofa/simulation/task/TaskSchedulerUser.h>
 
 #include <optional>
 #include <vector>
@@ -64,6 +65,7 @@ namespace Cosserat::mapping {
 	class Frames2StrainCosseratMapping
 		: public sofa::core::Mapping<TIn, TOut>
 		, public CosseratBeamGeometry<TOut>
+		, public sofa::simulation::TaskSchedulerUser
 	{
 	public:
 		SOFA_CLASS(SOFA_TEMPLATE2(Frames2StrainCosseratMapping, TIn, TOut),
@@ -97,6 +99,7 @@ namespace Cosserat::mapping {
 		sofa::Data<bool>                    d_drawMapBeam;
 		sofa::Data<sofa::type::RGBAColor>   d_color;
 		sofa::Data<sofa::type::vector<int>> d_index;
+		sofa::Data<bool>                    d_parallel; ///< Evaluate the sections on the SOFA task scheduler
 
 	public:
 		// ── Inherited from BaseObject ─────────────────────────────────────

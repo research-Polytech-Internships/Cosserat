@@ -26,6 +26,7 @@
 #include <sofa/helper/AdvancedTimer.h>
 #include <sofa/helper/logging/Message.h>
 #include <sofa/helper/visual/DrawTool.h>
+#include <sofa/simulation/task/ParallelForEach.h>
 #include <sofa/type/Quat.h>
 
 #include <algorithm>
@@ -64,6 +65,9 @@ namespace Cosserat::mapping {
 						   "color", "Default beam colour."))
 		, d_index(initData(&d_index, "index",
 						   "Optional list of section indices to highlight."))
+		, d_parallel(initData(&d_parallel, false, "parallel",
+							  "Evaluate the sections in parallel on the SOFA task scheduler (see nbThreads). "
+							  "Read at init()."))
 	{
 		// Register the Data members owned by the CosseratBeamGeometry mixin
 		// (the standard initData() pattern doesn't apply here — see
@@ -143,6 +147,9 @@ namespace Cosserat::mapping {
 		//  string constructor instead.)
 		m_colorMap = sofa::helper::ColorMap(256, "Blue to Red");
 
+		if (d_parallel.getValue())
+			this->initTaskScheduler();
+
 		// Parent init
 		Inherit::init();
 	}
@@ -157,21 +164,33 @@ namespace Cosserat::mapping {
 		const auto &curv_abs_frames   = this->d_curv_abs_frames.getValue();
 		const std::size_t nbFrames    = std::min<std::size_t>(frames.size(), curv_abs_frames.size());
 
+		// Frames ordered by abscissa, so that the frames bounding a section are found by bisection.
+		std::vector<std::pair<double, unsigned int>> byAbscissa(nbFrames);
+		for (std::size_t j = 0; j < nbFrames; ++j)
+			byAbscissa[j] = {curv_abs_frames[j], static_cast<unsigned int>(j)};
+		std::sort(byAbscissa.begin(), byAbscissa.end());
+
+		// Last frame (in input order) at abscissa s.
+		const auto frameAt = [&byAbscissa](const double s) {
+			std::optional<unsigned int> found;
+			auto it = std::lower_bound(byAbscissa.begin(), byAbscissa.end(), std::make_pair(s - 2e-12, 0u));
+			for (; it != byAbscissa.end() && it->first <= s + 2e-12; ++it) {
+				if (std::abs(it->first - s) < 1e-12)
+					found = std::max(found.value_or(0u), it->second);
+			}
+			return found;
+		};
+
 		Sections sections(curv_abs_sections.empty() ? 0 : curv_abs_sections.size() - 1);
-		for (std::size_t i = 0; i < sections.size(); ++i) {
+		// Writes sections[i] only: independent from one section to the other.
+		const auto evaluateSection = [&](const std::size_t i) {
 			const double section_start = curv_abs_sections[i];
 			const double section_end   = curv_abs_sections[i + 1];
 
 			// The frames bounding the section: others may lie inside it.
-			std::optional<unsigned int> a, b;
-			for (std::size_t j = 0; j < nbFrames; ++j) {
-				if (std::abs(curv_abs_frames[j] - section_start) < 1e-12)
-					a = static_cast<unsigned int>(j);
-				if (std::abs(curv_abs_frames[j] - section_end) < 1e-12)
-					b = static_cast<unsigned int>(j);
-			}
+			const std::optional<unsigned int> a = frameAt(section_start), b = frameAt(section_end);
 			if (!a || !b)
-				continue;
+				return;
 
 			const SE3Types ga = rigidCoordToSE3(frames[*a]);
 			const SE3Types gb = rigidCoordToSE3(frames[*b]);
@@ -179,7 +198,12 @@ namespace Cosserat::mapping {
 			const auto k = Element::Kernel::evaluate(ga, gb, Element::Vec6::Zero(), section_end - section_start);
 			sections[i] = Section{k.xiBar,
 								  Element::make(*a, *b, k, ga.rotation().matrix(), gb.rotation().matrix())};
-		}
+		};
+		if (this->m_taskScheduler != nullptr)
+			sofa::simulation::parallelForEach(*this->m_taskScheduler, std::size_t(0), sections.size(), evaluateSection);
+		else
+			for (std::size_t i = 0; i < sections.size(); ++i)
+				evaluateSection(i);
 		return sections;
 	}
 

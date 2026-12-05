@@ -23,6 +23,7 @@
 #include <sofa/core/visual/VisualParams.h>
 #include <sofa/helper/logging/Message.h>
 #include <sofa/helper/visual/DrawTool.h>
+#include <sofa/simulation/task/ParallelForEach.h>
 
 #include <cmath>
 
@@ -39,7 +40,10 @@ namespace Cosserat::mapping {
 							 "Reference length of each element. If empty, the chord length of the initial "
 							 "poses is used (give the arc length for initially curved elements)."))
 		, d_color(initData(&d_color, sofa::type::RGBAColor(40 / 255.0, 104 / 255.0, 137 / 255.0, 0.8), "color",
-						   "Colour used to draw the elements.")) {}
+						   "Colour used to draw the elements."))
+		, d_parallel(initData(&d_parallel, false, "parallel",
+							  "Evaluate the elements in parallel on the SOFA task scheduler (see nbThreads). "
+							  "Read at init().")) {}
 
 	// ──────────────────────────────────────────────────────────────────────────
 	// init
@@ -97,6 +101,9 @@ namespace Cosserat::mapping {
 
 		this->toModels[0]->resize(nbElements);
 
+		if (d_parallel.getValue())
+			this->initTaskScheduler();
+
 		// Multi2Mapping::init() calls apply() and applyJ(): the component must already be usable.
 		this->d_componentState.setValue(ComponentState::Valid);
 		Inherit::init();
@@ -146,13 +153,19 @@ namespace Cosserat::mapping {
 		m_slopeJacobians.resize(n);
 		auto &strains = *dataVecOutPos[0]->beginEdit();
 		strains.resize(n);
-		for (std::size_t e = 0; e < n; ++e) {
+		// Writes the entries of element e only: independent from one element to the other.
+		const auto evaluateElement = [&](const std::size_t e) {
 			const unsigned int a = elements[e][0], b = elements[e][1];
 			const LSE::Kinematics k = LSE::evaluate(g[a], g[b], toVec6(slopes[e]), m_lengths[e]);
 			m_elements[e] = TwoNodeElement::make(a, b, k, g[a].rotation().matrix(), g[b].rotation().matrix());
 			m_slopeJacobians[e] = k.J3;
 			fromVec6(k.xiBar, strains[e]);
-		}
+		};
+		if (this->m_taskScheduler != nullptr)
+			sofa::simulation::parallelForEach(*this->m_taskScheduler, std::size_t(0), n, evaluateElement);
+		else
+			for (std::size_t e = 0; e < n; ++e)
+				evaluateElement(e);
 		dataVecOutPos[0]->endEdit();
 	}
 

@@ -23,6 +23,7 @@
 #include <sofa/core/Multi2Mapping.h>
 #include <sofa/defaulttype/RigidTypes.h>
 #include <sofa/defaulttype/VecTypes.h>
+#include <sofa/simulation/task/TaskSchedulerUser.h>
 #include <sofa/type/RGBAColor.h>
 #include <sofa/type/fixed_array.h>
 #include <sofa/type/vector.h>
@@ -72,7 +73,8 @@ namespace Cosserat::mapping {
 	 * @tparam TOut mean strains (Vec6Types)
 	 */
 	template<class TIn1, class TIn2, class TOut>
-	class LinearStrainElementMapping : public sofa::core::Multi2Mapping<TIn1, TIn2, TOut> {
+	class LinearStrainElementMapping : public sofa::core::Multi2Mapping<TIn1, TIn2, TOut>,
+									 public sofa::simulation::TaskSchedulerUser {
 	public:
 		SOFA_CLASS(SOFA_TEMPLATE3(LinearStrainElementMapping, TIn1, TIn2, TOut),
 				   SOFA_TEMPLATE3(sofa::core::Multi2Mapping, TIn1, TIn2, TOut));
@@ -98,6 +100,7 @@ namespace Cosserat::mapping {
 		sofa::Data<sofa::type::vector<SReal>> d_lengths;
 		/// Colour used to draw the elements.
 		sofa::Data<sofa::type::RGBAColor> d_color;
+		sofa::Data<bool> d_parallel; ///< Evaluate the elements on the SOFA task scheduler
 
 	public:
 		void init() override;
