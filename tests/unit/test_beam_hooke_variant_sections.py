@@ -66,7 +66,7 @@ def settled_bending_strains(**hooke_options):
     strain_mo = bending.addObject("MechanicalObject", template="Vec6d", name="strain",
                                   position=[[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]] * SECTIONS)
     options = dict(crossSectionShape="circular", length=[SECTION_LENGTH] * SECTIONS, radius=4.5,
-                   innerRadius=3.0, youngModulus=E_STIFF, poissonRatio=POISSON)
+                   innerRadius=3.0, youngModulusList=[E_STIFF], poissonRatioList=[POISSON])
     options.update(hooke_options)
     bending.addObject("BeamHookeLawForceField", **options)
     bending.addObject("Frames2StrainCosseratMapping", name="mapping", curv_abs_input=curv_abs,

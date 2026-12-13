@@ -19,16 +19,16 @@
 /**
  * @file autodiff_forward_mode.cpp
  * @brief Example demonstrating forward mode automatic differentiation with SO3
- * 
+ *
  * This example shows how to:
  * - Use autodiff::dual for forward mode differentiation
  * - Compute derivatives of rotation operations
  * - Compare with analytical jacobians
- * 
+ *
  * Forward mode is efficient when you have:
  * - Few inputs (e.g., 3 parameters)
  * - Many outputs (e.g., 100 values)
- * 
+ *
  * Compile with:
  *   cmake -DCOSSERAT_BUILD_EXAMPLES=ON -DCOSSERAT_WITH_AUTODIFF=ON ..
  *   make
@@ -36,11 +36,12 @@
 
 #ifdef COSSERAT_WITH_AUTODIFF
 
-#include <iostream>
-#include <iomanip>
 #include <autodiff/forward/dual.hpp>
-#include "../src/liegroups/SO3.h"
+#include <iomanip>
+#include <iostream>
+
 #include "../src/liegroups/AutodiffSupport.h"
+#include "../src/liegroups/SO3.h"
 
 using namespace autodiff;
 using namespace sofa::component::cosserat::liegroups;
@@ -51,7 +52,7 @@ using namespace sofa::component::cosserat::liegroups;
 
 /**
  * @brief Computes the angle of rotation from an axis-angle vector
- * 
+ *
  * For omega in R^3, this returns ||omega|| (the rotation angle).
  * The gradient is: d(||omega||)/d(omega) = omega / ||omega||
  */
@@ -61,7 +62,7 @@ dual rotationAngle(const Eigen::Matrix<dual, 3, 1>& omega) {
     return R.log().norm();  // Returns angle
 }
 
-void example1_rotation_angle() {
+void example1RotationAngle() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 1: Derivative of Rotation Angle\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -87,7 +88,8 @@ void example1_rotation_angle() {
 
     std::cout << "Analytical gradient:   [" << gradient_analytical.transpose() << "]\n";
     std::cout << "Autodiff gradient:     [" << gradient_autodiff.transpose() << "]\n";
-    std::cout << "Error:                 " << (gradient_analytical - gradient_autodiff).norm() << "\n";
+    std::cout << "Error:                 " << (gradient_analytical - gradient_autodiff).norm()
+              << "\n";
 
     std::cout << "\n✓ Forward mode correctly computed gradient of rotation angle!\n";
 }
@@ -105,7 +107,7 @@ dual rotationMatrixEntry(const Eigen::Matrix<dual, 3, 1>& omega, int row, int co
     return R.matrix()(row, col);
 }
 
-void example2_matrix_entry() {
+void example2MatrixEntry() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 2: Derivative of Rotation Matrix Entry R(0,0)\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -115,12 +117,11 @@ void example2_matrix_entry() {
 
     // Compute R(0,0) and its gradient
     dual R00 = rotationMatrixEntry(omega, 0, 0);
-    
+
     Eigen::Vector3d gradient;
     for (int i = 0; i < 3; i++) {
-        gradient[i] = derivative([](const auto& w) { 
-            return rotationMatrixEntry(w, 0, 0); 
-        }, wrt(omega[i]), at(omega));
+        gradient[i] = derivative([](const auto& w) { return rotationMatrixEntry(w, 0, 0); },
+                                 wrt(omega[i]), at(omega));
     }
 
     // Also compute the full rotation matrix
@@ -142,11 +143,11 @@ void example2_matrix_entry() {
 
 /**
  * @brief Compute all 9 rotation matrix entries and their gradients
- * 
+ *
  * This demonstrates forward mode's strength: computing many outputs
  * from few inputs is efficient (3 forward passes for 9 outputs).
  */
-void example3_multiple_outputs() {
+void example3MultipleOutputs() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 3: Gradient of All Rotation Matrix Entries\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -161,19 +162,16 @@ void example3_multiple_outputs() {
     for (int row = 0; row < 3; row++) {
         for (int col = 0; col < 3; col++) {
             Eigen::Vector3d gradient;
-            
+
             // One forward pass per omega component
             for (int k = 0; k < 3; k++) {
                 gradient[k] = derivative(
                     [row, col](const auto& w) { return rotationMatrixEntry(w, row, col); },
-                    wrt(omega[k]), 
-                    at(omega)
-                );
+                    wrt(omega[k]), at(omega));
             }
 
-            std::cout << "∂R(" << row << "," << col << ")/∂omega = ["
-                      << std::setw(8) << std::setprecision(4) << gradient.transpose() 
-                      << " ]\n";
+            std::cout << "∂R(" << row << "," << col << ")/∂omega = [" << std::setw(8)
+                      << std::setprecision(4) << gradient.transpose() << " ]\n";
         }
     }
 
@@ -185,7 +183,7 @@ void example3_multiple_outputs() {
 // Example 4: Comparison with Analytical Jacobian
 // ============================================================================
 
-void example4_comparison() {
+void example4Comparison() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 4: Comparison with Analytical Jacobian\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -205,13 +203,11 @@ void example4_comparison() {
     for (int out = 0; out < 3; out++) {
         for (int in = 0; in < 3; in++) {
             J_autodiff(out, in) = derivative(
-                [out](const auto& w) { 
+                [out](const auto& w) {
                     SO3dual R = SO3dual::exp(w);
                     return R.log()[out];
                 },
-                wrt(omega[in]),
-                at(omega)
-            );
+                wrt(omega[in]), at(omega));
         }
     }
 
@@ -245,10 +241,10 @@ int main() {
     std::cout << "Forward mode is efficient for: few inputs → many outputs.\n";
 
     try {
-        example1_rotation_angle();
-        example2_matrix_entry();
-        example3_multiple_outputs();
-        example4_comparison();
+        example1RotationAngle();
+        example2MatrixEntry();
+        example3MultipleOutputs();
+        example4Comparison();
 
         std::cout << "\n" << std::string(70, '=') << "\n";
         std::cout << "All examples completed successfully!\n";
@@ -271,4 +267,4 @@ int main() {
     return 1;
 }
 
-#endif // COSSERAT_WITH_AUTODIFF
+#endif  // COSSERAT_WITH_AUTODIFF

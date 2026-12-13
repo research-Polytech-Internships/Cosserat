@@ -83,8 +83,8 @@ def add_linear_strain_rod(
 
     material = dict(
         crossSectionShape="circular",
-        youngModulus=young_modulus,
-        poissonRatio=poisson_ratio,
+        youngModulusList=[young_modulus],
+        poissonRatioList=[poisson_ratio],
         radius=radius,
     )
     zeros = [[0.0] * 6 for _ in range(n_elements)]

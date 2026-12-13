@@ -19,18 +19,18 @@
 /**
  * @file autodiff_reverse_mode.cpp
  * @brief Example demonstrating reverse mode automatic differentiation for Cosserat rods
- * 
+ *
  * This example shows how to:
  * - Use autodiff::var for reverse mode differentiation
  * - Compute gradients through multi-segment Cosserat forward kinematics
  * - Optimize rod strains to reach target positions
- * 
+ *
  * Reverse mode is efficient when you have:
  * - Many inputs (e.g., 60 strain parameters)
  * - One scalar output (e.g., cost function)
- * 
+ *
  * For N segments (6N parameters), reverse mode is ~N times faster than forward mode!
- * 
+ *
  * Compile with:
  *   cmake -DCOSSERAT_BUILD_EXAMPLES=ON -DCOSSERAT_WITH_AUTODIFF=ON ..
  *   make
@@ -38,12 +38,13 @@
 
 #ifdef COSSERAT_WITH_AUTODIFF
 
-#include <iostream>
-#include <iomanip>
-#include <vector>
 #include <autodiff/reverse/var.hpp>
-#include "../src/liegroups/SE3.h"
+#include <iomanip>
+#include <iostream>
+#include <vector>
+
 #include "../src/liegroups/AutodiffSupport.h"
+#include "../src/liegroups/SE3.h"
 
 using namespace autodiff;
 using namespace sofa::component::cosserat::liegroups;
@@ -52,7 +53,7 @@ using namespace sofa::component::cosserat::liegroups;
 // Example 1: Single Segment - Distance to Target
 // ============================================================================
 
-void example1_single_segment() {
+void example1SingleSegment() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 1: Single Segment - Gradient w.r.t. Strain\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -84,7 +85,7 @@ void example1_single_segment() {
     var dx = pos[0] - target[0];
     var dy = pos[1] - target[1];
     var dz = pos[2] - target[2];
-    var cost = dx*dx + dy*dy + dz*dz;
+    var cost = dx * dx + dy * dy + dz * dz;
 
     // Compute ALL gradients in ONE reverse pass
     Derivatives dcost = derivatives(cost);
@@ -98,7 +99,7 @@ void example1_single_segment() {
     std::cout << "Segment length:    " << L << " m\n";
     std::cout << "Initial strain:    [" << strain_val.transpose() << "]\n";
     std::cout << "                   (bending in Y direction)\n\n";
-    
+
     std::cout << "Tip position:      [" << toDouble(pos).transpose() << "]\n";
     std::cout << "Target position:   [" << target.transpose() << "]\n";
     std::cout << "Distance cost:     " << val(cost) << "\n\n";
@@ -118,14 +119,14 @@ void example1_single_segment() {
 // Example 2: Multi-Segment Cosserat Rod
 // ============================================================================
 
-void example2_multi_segment() {
+void example2MultiSegment() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 2: Multi-Segment Cosserat Rod (10 segments)\n";
     std::cout << std::string(70, '=') << "\n\n";
 
     using SE3var = SE3<var>;
 
-    const int N = 10;  // 10 segments = 60 parameters
+    const int N = 10;       // 10 segments = 60 parameters
     const double L = 0.15;  // 15 cm per segment
 
     // Strain for each segment
@@ -156,7 +157,7 @@ void example2_multi_segment() {
     var dx = pos[0] - target[0];
     var dy = pos[1] - target[1];
     var dz = pos[2] - target[2];
-    var cost = dx*dx + dy*dy + dz*dz;
+    var cost = dx * dx + dy * dy + dz * dz;
 
     // ONE reverse pass → gradients for ALL 60 parameters!
     Derivatives dcost = derivatives(cost);
@@ -183,15 +184,15 @@ void example2_multi_segment() {
     std::cout << "Gradient magnitudes per segment:\n";
     for (int i = 0; i < N; i++) {
         std::cout << "  Segment " << std::setw(2) << i + 1 << ": "
-                  << "||∇||₂ = " << std::setw(10) << std::setprecision(6) 
-                  << gradients[i].norm() << "\n";
+                  << "||∇||₂ = " << std::setw(10) << std::setprecision(6) << gradients[i].norm()
+                  << "\n";
     }
 
     // Show gradient for first and last segment
     std::cout << "\nGradient for Segment 1 (base):\n";
     std::cout << "  [" << gradients[0].transpose() << "]\n";
     std::cout << "\nGradient for Segment " << N << " (tip):\n";
-    std::cout << "  [" << gradients[N-1].transpose() << "]\n";
+    std::cout << "  [" << gradients[N - 1].transpose() << "]\n";
 
     std::cout << "\n✓ Reverse mode computed ALL 60 gradients in ONE pass!\n";
     std::cout << "  (Forward mode would need 60 passes)\n";
@@ -202,7 +203,7 @@ void example2_multi_segment() {
 // Example 3: Gradient Descent Optimization
 // ============================================================================
 
-void example3_optimization() {
+void example3Optimization() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 3: Gradient Descent Optimization\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -255,7 +256,7 @@ void example3_optimization() {
         var dx = pos[0] - target[0];
         var dy = pos[1] - target[1];
         var dz = pos[2] - target[2];
-        var cost = dx*dx + dy*dy + dz*dz;
+        var cost = dx * dx + dy * dy + dz * dz;
 
         // Compute gradients
         Derivatives dcost = derivatives(cost);
@@ -270,9 +271,10 @@ void example3_optimization() {
         // Print every 5 iterations
         if (iter % 5 == 0) {
             auto pos_val = toDouble(pos);
-            std::cout << std::setw(4) << iter << "  "
-                      << std::setw(10) << std::setprecision(6) << val(cost) << "  "
-                      << "[" << std::setw(6) << std::setprecision(3) << pos_val.transpose() << "]\n";
+            std::cout << std::setw(4) << iter << "  " << std::setw(10) << std::setprecision(6)
+                      << val(cost) << "  "
+                      << "[" << std::setw(6) << std::setprecision(3) << pos_val.transpose()
+                      << "]\n";
         }
 
         // Gradient descent update
@@ -294,7 +296,7 @@ void example3_optimization() {
 // Example 4: Performance Comparison
 // ============================================================================
 
-void example4_performance() {
+void example4Performance() {
     std::cout << "\n" << std::string(70, '=') << "\n";
     std::cout << "Example 4: Performance Analysis\n";
     std::cout << std::string(70, '=') << "\n\n";
@@ -336,10 +338,10 @@ int main() {
     std::cout << "Reverse mode is efficient for: many inputs → one output (optimization!).\n";
 
     try {
-        example1_single_segment();
-        example2_multi_segment();
-        example3_optimization();
-        example4_performance();
+        example1SingleSegment();
+        example2MultiSegment();
+        example3Optimization();
+        example4Performance();
 
         std::cout << "\n" << std::string(70, '=') << "\n";
         std::cout << "All examples completed successfully!\n";
@@ -367,4 +369,4 @@ int main() {
     return 1;
 }
 
-#endif // COSSERAT_WITH_AUTODIFF
+#endif  // COSSERAT_WITH_AUTODIFF

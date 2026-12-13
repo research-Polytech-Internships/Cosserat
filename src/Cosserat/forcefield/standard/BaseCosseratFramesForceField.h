@@ -68,6 +68,8 @@ namespace sofa::component::forcefield {
 		/// or a single one for all. Empty: computed from the rest positions of the frames.
 		sofa::Data<sofa::type::vector<SofaVec6>> d_restStrain;
 		/// Material, as in BeamHookeLawForceField<Vec6>.
+		sofa::Data<Real> d_youngModulus;
+		sofa::Data<Real> d_poissonRatio;
 		sofa::Data<bool> d_variantSections;
 		sofa::Data<sofa::type::vector<Real>> d_youngModulusList;
 		sofa::Data<sofa::type::vector<Real>> d_poissonRatioList;

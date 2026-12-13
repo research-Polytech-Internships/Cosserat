@@ -33,6 +33,10 @@ namespace sofa::component::forcefield {
 		, d_restStrain(initData(&d_restStrain, "restStrain",
 								"Rest strains [kappa ; nu], one per element or a single one. Empty: computed from "
 								"the rest positions of the frames."))
+		, d_youngModulus(initData(&d_youngModulus, 1.0e9, "youngModulus",
+								  "Young Modulus describes the stiffness of the material"))
+		, d_poissonRatio(initData(&d_poissonRatio, 0.45, "poissonRatio",
+								  "Poisson Ratio describes the compressibility of the material"))
 		, d_variantSections(initData(&d_variantSections, false, "variantSections",
 									 "One Young's modulus and Poisson's ratio per element."))
 		, d_youngModulusList(initData(&d_youngModulusList, "youngModulusList", "Young's modulus of each element."))
@@ -131,6 +135,17 @@ namespace sofa::component::forcefield {
 							 "the same inertia parameters are used for every element.";
 		const auto &youngs = d_youngModulusList.getValue();
 		const auto &poissons = d_poissonRatioList.getValue();
+		// as in BeamHookeLawForceField, a list holding one value is the material of every element
+		const Real young = !variant && youngs.size() == 1 ? youngs[0] : d_youngModulus.getValue();
+		const Real poisson = !variant && poissons.size() == 1 ? poissons[0] : d_poissonRatio.getValue();
+		if (!(young > 0)) {
+			msg_error() << "Young's modulus must be positive: " << young;
+			return false;
+		}
+		if (poisson <= -1.0 || poisson >= 0.5) {
+			msg_error() << "Poisson's ratio must be in range (-1, 0.5): " << poisson;
+			return false;
+		}
 		const bool useLists = variant && !inertia && youngs.size() == n && poissons.size() == n;
 		if (variant && !inertia && !useLists)
 			msg_error() << "variantSections: youngModulusList (" << youngs.size() << ") and poissonRatioList ("
@@ -141,8 +156,8 @@ namespace sofa::component::forcefield {
 			const SofaMat66 K =
 					inertia ? beamInertiaStiffness66<Real>(d_GI.getValue(), d_EIy.getValue(), d_EIz.getValue(),
 														   d_EA.getValue(), d_GA.getValue())
-							: beamSectionStiffness66<Real>(useLists ? youngs[e] : this->d_youngModulus.getValue(),
-														   useLists ? poissons[e] : this->d_poissonRatio.getValue(),
+							: beamSectionStiffness66<Real>(useLists ? youngs[e] : young,
+														   useLists ? poissons[e] : poisson,
 														   this->J, this->Iy, this->Iz, this->m_crossSectionArea);
 			for (int i = 0; i < 6; ++i)
 				for (int j = 0; j < 6; ++j)
