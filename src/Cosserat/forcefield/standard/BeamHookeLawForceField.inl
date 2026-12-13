@@ -61,10 +61,10 @@ BeamHookeLawForceField<DataTypes>::BeamHookeLawForceField()
       d_variantSections(
           initData(&d_variantSections, false, "variantSections",
                    "In case we have variant beam sections this has to be set to true")),
-      d_youngModuluses(initData(&d_youngModuluses, {1.0e9}, "youngModulusList",
+      d_youngModuluses(initData(&d_youngModuluses, {1.0e9}, "youngModuluses",
                                 "The list of Young modulus in case we have sections with "
                                 "variable physical properties")),
-      d_poissonRatios(initData(&d_poissonRatios, {0.45}, "poissonRatioList",
+      d_poissonRatios(initData(&d_poissonRatios, {0.45}, "poissonRatios",
                                "The list of poisson's ratio in case we have sections with "
                                "variable physical properties")),
       d_useInertiaParams(
@@ -76,7 +76,12 @@ BeamHookeLawForceField<DataTypes>::BeamHookeLawForceField()
       d_EA(initData(&d_EA, "EA", "The inertia parameter, EA")),
       d_EI(initData(&d_EI, "EI", "The inertia parameter, EI")),
       d_EIy(initData(&d_EIy, "EIy", "The inertia parameter, EIy")),
-      d_EIz(initData(&d_EIz, "EIz", "The inertia parameter, EIz")) {
+      d_EIz(initData(&d_EIz, "EIz", "The inertia parameter, EIz")),
+      d_youngModulus(this, "26.12","26.12", "youngModulus", "use 'youngModuluses'"),
+      d_poissonRatio(this, "26.12","26.12", "poissonRatio", "use 'poissonRatios'"),
+      d_youngModulusList(this, "26.12","26.12", "youngModulusList", "use 'youngModuluses'"),
+      d_poissonRatioList(this, "26.12","26.12", "poissonRatioList", "use 'poissonRatios'")
+{
     compute_df = true;  // enable addDForce by default (was uninitialized before)
 }
 

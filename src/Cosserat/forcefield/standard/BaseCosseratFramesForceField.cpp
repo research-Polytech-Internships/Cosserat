@@ -51,6 +51,9 @@ namespace sofa::component::forcefield {
 		, d_strain(initData(&d_strain, "strain", "Output: strain of each element at the last force computation."))
 		, d_color(initData(&d_color, sofa::type::RGBAColor(40 / 255.0, 104 / 255.0, 137 / 255.0, 0.8), "color",
 						   "Colour used to draw the elements.")) {
+		// same names as BeamHookeLawForceField
+		this->addAlias(&d_youngModulusList, "youngModuluses");
+		this->addAlias(&d_poissonRatioList, "poissonRatios");
 		d_strain.setReadOnly(true);
 	}
 

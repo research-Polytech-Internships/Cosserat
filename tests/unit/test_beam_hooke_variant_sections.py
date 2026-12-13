@@ -7,8 +7,8 @@ A cantilever (clamped at frame 0, along X, under gravity) is built from two halv
 must jump by about the ratio of the moduli (a little less, since the moment decreases towards the free
 end: ((L - s_stiff) / (L - s_soft))^2 = 0.82 for the sections next to the junction, so about 41).
 
-Before the fix, the Vec6d specialisation ignored ``variantSections`` / ``youngModulusList`` and every
-section kept the common ``youngModulus``: the strain was continuous (ratio about 0.8).
+Before the fix, the Vec6d specialisation ignored ``variantSections`` / ``youngModuluses`` and every
+section kept the first Young's modulus: the strain was continuous (ratio about 0.8).
 
 Run it with the Python that SOFA is built against, with the SofaPython3 modules on the path:
 
@@ -66,7 +66,7 @@ def settled_bending_strains(**hooke_options):
     strain_mo = bending.addObject("MechanicalObject", template="Vec6d", name="strain",
                                   position=[[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]] * SECTIONS)
     options = dict(crossSectionShape="circular", length=[SECTION_LENGTH] * SECTIONS, radius=4.5,
-                   innerRadius=3.0, youngModulusList=[E_STIFF], poissonRatioList=[POISSON])
+                   innerRadius=3.0, youngModuluses=[E_STIFF], poissonRatios=[POISSON])
     options.update(hooke_options)
     bending.addObject("BeamHookeLawForceField", **options)
     bending.addObject("Frames2StrainCosseratMapping", name="mapping", curv_abs_input=curv_abs,
@@ -88,8 +88,8 @@ class TestBeamHookeVariantSections(unittest.TestCase):
 
     def test_variant_sections_use_their_own_young_modulus(self):
         strains = settled_bending_strains(
-            variantSections=True, youngModulusList=[E_STIFF] * self.half + [E_SOFT] * self.half,
-            poissonRatioList=[POISSON] * SECTIONS)
+            variantSections=True, youngModuluses=[E_STIFF] * self.half + [E_SOFT] * self.half,
+            poissonRatios=[POISSON] * SECTIONS)
         ratio = self.junction_ratio(strains)
         expected = (E_STIFF / E_SOFT) * ((SECTIONS - self.half - 0.5) / (SECTIONS - self.half + 0.5)) ** 2
         self.assertAlmostEqual(ratio, expected, delta=0.1 * expected)
@@ -99,8 +99,8 @@ class TestBeamHookeVariantSections(unittest.TestCase):
         self.assertLess(self.junction_ratio(strains), 1.0)       # same stiffness: the moment only decreases
 
     def test_lists_of_the_wrong_size_fall_back_to_the_common_stiffness(self):
-        strains = settled_bending_strains(variantSections=True, youngModulusList=[E_STIFF] * 3,
-                                          poissonRatioList=[POISSON] * 3)
+        strains = settled_bending_strains(variantSections=True, youngModuluses=[E_STIFF] * 3,
+                                          poissonRatios=[POISSON] * 3)
         self.assertLess(self.junction_ratio(strains), 1.0)       # an error is printed, nothing explodes
         self.assertEqual(strains, settled_bending_strains())     # and it is the same beam as the uniform one
 

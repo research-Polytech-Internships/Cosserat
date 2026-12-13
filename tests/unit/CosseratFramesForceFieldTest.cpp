@@ -119,7 +119,7 @@ TEST_F(CosseratFramesForceFieldTest, ForcesAreMinusTheEnergyGradient)
     const VecCoord rest = randomRod(FRAMES, 1, 2.0, 0.02);
     auto *forceField = createDirect(rest, "",
                                     {{"length", lengths(FRAMES - 1)}, {"variantSections", "true"},
-                                     {"youngModulusList", YOUNGS}, {"poissonRatioList", POISSONS}});
+                                     {"youngModuluses", YOUNGS}, {"poissonRatios", POISSONS}});
     ASSERT_NE(forceField, nullptr);
     const VecCoord x = randomRod(FRAMES, 2, 6.0, 0.05);
     const Eigen::VectorXd f = flatten(forces(forceField, x));
@@ -176,7 +176,7 @@ TEST_F(CosseratFramesForceFieldTest, SystemMatrixMatchesAddDForceAndTheMappedMod
     const VecCoord rest = randomRod(FRAMES, 6, 2.0, 0.02);
     const VecCoord x = randomRod(FRAMES, 7, 5.0, 0.05);
     const std::map<std::string, std::string> variant = {
-            {"variantSections", "true"}, {"youngModulusList", YOUNGS}, {"poissonRatioList", POISSONS},
+            {"variantSections", "true"}, {"youngModuluses", YOUNGS}, {"poissonRatios", POISSONS},
             {"restStrain", restStrain()}};
 
     auto arguments = variant;
@@ -207,7 +207,7 @@ TEST_F(CosseratFramesForceFieldTest, DynamicsMatchesTheMappedModel)
     const VecCoord rest = randomRod(FRAMES, 8, 2.0, 0.02);
     const VecDeriv velocity = randomDerivs(FRAMES, 9, 0.5);
     const std::map<std::string, std::string> variant = {
-            {"variantSections", "true"}, {"youngModulusList", YOUNGS}, {"poissonRatioList", POISSONS},
+            {"variantSections", "true"}, {"youngModuluses", YOUNGS}, {"poissonRatios", POISSONS},
             {"restStrain", restStrain()}};
     for (const double rayleigh : {0.0, 0.02})
     {

@@ -28,7 +28,7 @@ NB_SECTIONS = int(os.environ.get("ROD_SECTIONS", "32"))
 DAMPING = float(os.environ.get("ROD_DAMPING", "0.5"))  # Rayleigh mass damping
 PRINT_EVERY = int(os.environ.get("ROD_PRINT_EVERY", "50"))
 
-MATERIAL = dict(crossSectionShape="circular", radius=RADIUS, youngModulus=YOUNG_MODULUS, poissonRatio=POISSON_RATIO)
+MATERIAL = dict(crossSectionShape="circular", radius=RADIUS, youngModuluses=[YOUNG_MODULUS], poissonRatios=[POISSON_RATIO])
 
 PLUGINS = [
     "Sofa.Component.AnimationLoop",

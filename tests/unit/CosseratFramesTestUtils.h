@@ -97,7 +97,7 @@ inline std::string repeat(const std::string &value, std::size_t count)
 /// Material of every scene.
 inline std::map<std::string, std::string> material()
 {
-    return {{"crossSectionShape", "circular"}, {"radius", "0.01"}, {"youngModulusList", "1e7"}, {"poissonRatioList", "0.3"}};
+    return {{"crossSectionShape", "circular"}, {"radius", "0.01"}, {"youngModuluses", "1e7"}, {"poissonRatios", "0.3"}};
 }
 
 inline Eigen::MatrixXd toEigen(const sofa::linearalgebra::BaseMatrix &matrix)
