@@ -8,6 +8,7 @@
 * your option) any later version.                                             *
 ******************************************************************************/
 #define SOFA_COSSERAT_CPP_LinearStrainElementMapping
+#include <Cosserat/config.h>
 #include <Cosserat/mapping/LinearStrainElementMapping.inl>
 #include <sofa/core/ObjectFactory.h>
 #include <sofa/defaulttype/RigidTypes.h>

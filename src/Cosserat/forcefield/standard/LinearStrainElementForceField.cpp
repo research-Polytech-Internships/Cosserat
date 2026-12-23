@@ -1,3 +1,4 @@
+#include <Cosserat/config.h>
 #include <Cosserat/forcefield/standard/LinearStrainElementForceField.h>
 #include <Cosserat/mapping/TwoNodeElement.h>
 #include <sofa/core/ObjectFactory.h>

@@ -1,3 +1,4 @@
+#include <Cosserat/config.h>
 #include <Cosserat/forcefield/standard/CosseratFramesForceField.h>
 
 #include <sofa/core/ObjectFactory.h>
