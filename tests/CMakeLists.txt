@@ -36,6 +36,8 @@ set(SOURCE_FILES
     unit/CosseratMappingKinematicsTest.cpp
     unit/CosseratFrameSectionTest.cpp
     unit/CosseratFrameLayoutTest.cpp
+    unit/LinearStrainElementTest.cpp
+    unit/LinearStrainElementStaticsTest.cpp
 
     integration/LieGroupAdvancedFeaturesTest.cpp
     integration/MultiSectionBeamTest.cpp
