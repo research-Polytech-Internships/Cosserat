@@ -146,7 +146,10 @@ Même scène ; l'élasticité de la tige passe par `Frames2StrainCosseratMapping
 version 1 de 1,5e-9 mm avant contact, 1,2 mm au plus sur la tige ensuite ; mêmes objets tombés, mêmes instants.
 SOFA n'applique le mapping qu'en fin de pas alors que les pinces bougent au début : `EndStrains` met à jour les
 déformations des deux éléments d'extrémité (sans lui : 34 mm d'écart et 70 % d'étirement apparent).
-Le mapping n'a pas de raideur géométrique (`applyDJT`) et l'écrit une fois dans le journal.
+Le mapping n'a pas de raideur géométrique (`applyDJT`) et l'écrit une fois dans le journal. La branche
+`mapping/frames2strain-geometric-stiffness` l'ajoute (`geometricStiffness`, désactivée par défaut). Ne pas l'activer
+dans cette scène : avec l'amortissement proportionnel à la raideur (0,03 s), la simulation diverge vers 0,86 s.
+Désactivée, les trajectoires sont identiques au bit près à celles du mapping d'origine.
 
 ## Journal
 
