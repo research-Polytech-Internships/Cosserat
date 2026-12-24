@@ -1,0 +1,37 @@
+[GL.Component.Shader] FIX uninitialised values in the model view matrix of the lights
+
+DirectionalLight and SpotLight never write mat[3], mat[7] and mat[11] in
+computeOpenGLModelViewMatrix. m_lightMatModelview is a plain array member, so
+these entries hold whatever was in the memory. When it is nan or a large value,
+the shadow map stays empty and the shadows disappear, at random from one run to
+the next.
+
+---
+diff --git a/Sofa/GL/Component/Shader/src/sofa/gl/component/shader/Light.cpp b/Sofa/GL/Component/Shader/src/sofa/gl/component/shader/Light.cpp
+index 1d6fe6e..13c66b3 100644
+--- a/Sofa/GL/Component/Shader/src/sofa/gl/component/shader/Light.cpp
++++ b/Sofa/GL/Component/Shader/src/sofa/gl/component/shader/Light.cpp
+@@ -480,7 +480,10 @@ void DirectionalLight::computeOpenGLModelViewMatrix(GLfloat mat[16], const sofa:
+     mat[13] = 0;
+     mat[14] = GLfloat((sceneBBox.maxBBox()[2] - sceneBBox.minBBox()[2])*-0.5);
+ 
+-    //w
++    //last row (OpenGL matrices are stored by columns)
++    mat[3] = 0;
++    mat[7] = 0;
++    mat[11] = 0;
+     mat[15] = 1;
+ 
+     //Save output as data for external shaders
+@@ -910,7 +913,10 @@ void SpotLight::computeOpenGLModelViewMatrix(GLfloat mat[16], const sofa::type::
+     mat[13] = GLfloat(origin[1]);
+     mat[14] = GLfloat(origin[2]);
+ 
+-    //w
++    //last row (OpenGL matrices are stored by columns)
++    mat[3] = 0;
++    mat[7] = 0;
++    mat[11] = 0;
+     mat[15] = 1;
+ 
+     //Save output as data for external shaders

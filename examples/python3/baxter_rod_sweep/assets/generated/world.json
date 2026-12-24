@@ -1,0 +1,297 @@
+{
+ "statics": [
+  {
+   "name": "table_top",
+   "size": [
+    0.4,
+    0.7,
+    0.04
+   ],
+   "color": [
+    0.86,
+    0.8,
+    0.7,
+    1.0
+   ],
+   "pose": [
+    0.65,
+    0.0,
+    0.73,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "table_leg_1",
+   "size": [
+    0.04,
+    0.04,
+    0.71
+   ],
+   "color": [
+    0.3,
+    0.32,
+    0.35,
+    1.0
+   ],
+   "pose": [
+    0.48,
+    0.32,
+    0.355,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "table_leg_2",
+   "size": [
+    0.04,
+    0.04,
+    0.71
+   ],
+   "color": [
+    0.3,
+    0.32,
+    0.35,
+    1.0
+   ],
+   "pose": [
+    0.48,
+    -0.32,
+    0.355,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "table_leg_3",
+   "size": [
+    0.04,
+    0.04,
+    0.71
+   ],
+   "color": [
+    0.3,
+    0.32,
+    0.35,
+    1.0
+   ],
+   "pose": [
+    0.82,
+    0.32,
+    0.355,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  },
+  {
+   "name": "table_leg_4",
+   "size": [
+    0.04,
+    0.04,
+    0.71
+   ],
+   "color": [
+    0.3,
+    0.32,
+    0.35,
+    1.0
+   ],
+   "pose": [
+    0.82,
+    -0.32,
+    0.355,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ]
+  }
+ ],
+ "objects": [
+  {
+   "name": "cuboid",
+   "pose": [
+    0.6,
+    0.0,
+    0.851,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "mass": 0.05,
+   "inertia": [
+    0.000208333,
+    0.000208333,
+    8.33333e-05
+   ],
+   "color": [
+    0.95,
+    0.55,
+    0.15,
+    1.0
+   ],
+   "shape": "box",
+   "visual": "object_cuboid.obj",
+   "collision": "collision_cuboid.obj",
+   "volume": 0.0020000000000000005
+  },
+  {
+   "name": "block",
+   "pose": [
+    0.73,
+    -0.09,
+    0.781,
+    0.0,
+    0.0,
+    0.24740395925452294,
+    0.9689124217106447
+   ],
+   "mass": 0.3024,
+   "inertia": [
+    0.00018144,
+    0.0004536,
+    0.0004536
+   ],
+   "color": [
+    0.25,
+    0.7,
+    0.35,
+    1.0
+   ],
+   "shape": "box",
+   "visual": "object_block.obj",
+   "collision": "collision_block.obj",
+   "volume": 0.00043199999999999993
+  },
+  {
+   "name": "can",
+   "pose": [
+    0.72,
+    0.09,
+    0.811,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "mass": 0.3,
+   "inertia": [
+    0.000451875,
+    0.000451875,
+    0.00018375
+   ],
+   "color": [
+    0.2,
+    0.45,
+    0.85,
+    1.0
+   ],
+   "shape": "cylinder",
+   "visual": "object_can.obj",
+   "collision": "collision_can.obj",
+   "volume": 0.0004565567955608467
+  },
+  {
+   "name": "sphere",
+   "pose": [
+    0.58,
+    -0.16,
+    0.821,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "mass": 0.179594,
+   "inertia": [
+    0.000352004,
+    0.000352004,
+    0.000352004
+   ],
+   "color": [
+    0.8,
+    0.18,
+    0.16,
+    1.0
+   ],
+   "shape": "sphere",
+   "visual": "object_sphere.obj",
+   "collision": "collision_sphere.obj",
+   "radius": 0.07,
+   "volume": 0.0014336504591621621
+  },
+  {
+   "name": "cone",
+   "pose": [
+    0.6,
+    0.24,
+    0.781,
+    0.0,
+    0.0,
+    0.0,
+    1.0
+   ],
+   "mass": 0.254469,
+   "inertia": [
+    0.000214708,
+    0.000214708,
+    0.00015459
+   ],
+   "color": [
+    0.96,
+    0.76,
+    0.16,
+    1.0
+   ],
+   "shape": "mesh",
+   "visual": "object_cone.obj",
+   "collision": "collision_cone.obj",
+   "volume": 0.00025406050563519996
+  }
+ ],
+ "floorHeight": 0.0,
+ "friction": 0.5,
+ "sourceContact": {
+  "model": "kelvin_voigt",
+  "stiffness": 100000.0,
+  "damping": 300.0,
+  "rollingFriction": 0.0005,
+  "spinningFriction": 0.0005
+ },
+ "dt": 0.002,
+ "rod": {
+  "length": 1.2,
+  "radius": 0.01,
+  "youngModulus": 1000000.0,
+  "poissonRatio": 0.5,
+  "density": 1000.0,
+  "damping": 10000.0,
+  "restStrain": {
+   "twist": 0.0,
+   "bend_y": 0.0,
+   "bend_z": 0.0,
+   "stretch": 1.0,
+   "shear_y": 0.0,
+   "shear_z": 0.0
+  },
+  "sourceOrders": {
+   "twist": 6,
+   "bend_y": 6,
+   "bend_z": 6,
+   "stretch": 6,
+   "shear_y": -1,
+   "shear_z": -1
+  },
+  "sourceCollisionPoints": 28
+ }
+}

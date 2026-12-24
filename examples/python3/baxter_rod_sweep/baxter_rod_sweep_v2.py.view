@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- View of the animation: target (0.42, 0, 1) m, distance 3.1 m, azimuth -32 deg, elevation 18 deg.
+     The GUI centres its camera on the scene when it starts, then reads this file. -->
+<Camera version="1.0">
+    <position value="2.92027917 -1.56234783 1.95795268" />
+    <orientation value="0.51408857 0.28496394 0.39221922 0.70758221" />
+    <fieldOfView value="34" />
+    <distance value="3.1" />
+    <zNear value="0.1" />
+    <zFar value="30" />
+    <projectionType value="Perspective" />
+</Camera>
