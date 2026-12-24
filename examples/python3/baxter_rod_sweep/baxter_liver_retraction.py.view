@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- View from the side of the robot, below its head, on the organ and the mark.
+     The GUI centres its camera on the scene when it starts, then reads this file. -->
+<Camera version="1.0">
+    <position value="0.2 -0.25 1.1" />
+    <orientation value="0.43816888 -0.26561118 -0.4451603 0.73436438" />
+    <fieldOfView value="40" />
+    <distance value="0.589576" />
+    <zNear value="0.05" />
+    <zFar value="30" />
+    <projectionType value="Perspective" />
+</Camera>

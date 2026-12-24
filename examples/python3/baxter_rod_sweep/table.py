@@ -3,6 +3,7 @@ import os
 
 from baxter_model import GENERATED
 
+LIGHT = os.path.join(GENERATED, "light")  # written by tools/lighten_meshes.py
 STATIC_GROUP, ROD_GROUP = 1, 2  # models of a same group are not tested against each other
 
 
@@ -51,8 +52,8 @@ def add_static_world(root, world, floor_size=40.0):
                              quads=[[0, 1, 2, 3]])
 
 
-def add_objects(root, world):
-    """Free rigid bodies. Returns their MechanicalObject by name."""
+def add_objects(root, world, light=()):
+    """Free rigid bodies. Returns their MechanicalObject by name. light: names whose collision mesh is the light one."""
     bodies = {}
     with root.addChild("movables") as parent:
         for item in world["objects"]:
@@ -69,7 +70,8 @@ def add_objects(root, world):
                     # The sphere is a fine mesh too: SphereCollisionModel applies the contact forces at the centre,
                     # hence no friction torque, and the sphere would slide without rolling.
                     collision.addObject("MeshOBJLoader", name="loader",
-                                        filename=os.path.join(GENERATED, item["collision"]))
+                                        filename=os.path.join(LIGHT if item["name"] in light else GENERATED,
+                                                              item["collision"]))
                     collision.addObject("MeshTopology", src="@loader")
                     collision.addObject("MechanicalObject", name="points", template="Vec3d")
                     add_collision_models(collision)

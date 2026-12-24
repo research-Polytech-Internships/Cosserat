@@ -30,6 +30,7 @@ TIME_TOLERANCE = 0.3
 class SweepCheck(Sofa.Core.Controller):
     def __init__(self, root, **kwargs):
         Sofa.Core.Controller.__init__(self, **kwargs)
+        # The physics of the real-time scene is in a child node.
         self.root, self.length = root, load("world.json")["rod"]["length"]
         self.history, self.moved, self.fallen = [], {}, {}
         self.stretch, self.speed, self.iterations, self.constraints, self.done = 0.0, 0.0, 0, 0, False
@@ -38,13 +39,14 @@ class SweepCheck(Sofa.Core.Controller):
         t = self.root.time.value
         if self.done:
             return
-        poses = {n: self.root.movables[n].body.position.array()[0].copy() for n in EXPECTED}
-        nodes = self.root.rod.nodes
+        physics = self.root.getChild("physics") or self.root
+        poses = {n: physics.movables[n].body.position.array()[0].copy() for n in EXPECTED}
+        nodes = physics.rod.nodes
         strain = element_strains(nodes.position.array(), self.length)
         self.stretch = max(self.stretch, np.abs(strain[:, 3] - 1).max())
         self.speed = max(self.speed, np.linalg.norm(nodes.velocity.array()[:, :3], axis=1).max())
-        self.iterations = max(self.iterations, self.root.constraints.currentIterations.value)
-        self.constraints = max(self.constraints, self.root.constraints.currentNumConstraints.value)
+        self.iterations = max(self.iterations, physics.constraints.currentIterations.value)
+        self.constraints = max(self.constraints, physics.constraints.currentNumConstraints.value)
         for name, pose in poses.items():
             start = self.history[0][1][name] if self.history else pose
             if name not in self.moved and np.linalg.norm(pose[:2] - start[:2]) > 0.002:

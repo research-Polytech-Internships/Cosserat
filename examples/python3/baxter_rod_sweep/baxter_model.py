@@ -55,21 +55,32 @@ class BaxterTree:
         self.visuals = description["visuals"]
         self.joints = [s["joint"] for s in self.segments if s["type"] == "revolute"]
         self.index = {s["name"]: i for i, s in enumerate(self.segments)}
-        self._rest = [matrix(s["restPose"]) for s in self.segments]
+        # Pose of a segment in its parent: A + sin(q) B + cos(q) C, by the formula of Rodrigues.
+        self._terms = np.zeros((3, len(self.segments), 4, 4))
+        self._angle = np.full(len(self.segments), -1)  # index in q
+        for i, segment in enumerate(self.segments):
+            rest = matrix(segment["restPose"])
+            if segment["type"] != "revolute":
+                self._terms[0, i] = rest
+                continue
+            self._angle[i] = np.sum(self._angle >= 0)
+            axis, pivot = np.array(segment["axis"]), np.array(segment["pivot"])
+            along = np.outer(axis, axis)
+            for term, R in zip(self._terms, (along, np.cross(axis, np.eye(3)).T, np.eye(3) - along)):
+                T = np.zeros((4, 4))
+                T[:3, :3], T[:3, 3] = R, -R @ pivot
+                term[i] = T @ rest
+            self._terms[0, i, :3, 3] += pivot
+            self._terms[0, i, 3, 3] = 1.0
 
     def forward(self, q):
         """World pose (4x4) of every segment for the joint angles q, in the order of self.joints."""
-        poses, k = [], 0
-        for segment, rest in zip(self.segments, self._rest):
-            local = rest
-            if segment["type"] == "revolute":
-                pivot, R = np.array(segment["pivot"]), np.eye(4)
-                R[:3, :3] = Rotation.from_rotvec(q[k] * np.array(segment["axis"])).as_matrix()
-                R[:3, 3] = pivot - R[:3, :3] @ pivot
-                local = R @ rest
-                k += 1
-            poses.append(local if segment["parent"] < 0 else poses[segment["parent"]] @ local)
-        return np.array(poses)
+        q = np.append(q, 0.0)[self._angle, None, None]  # 0 for the fixed segments
+        poses = self._terms[0] + np.sin(q) * self._terms[1] + np.cos(q) * self._terms[2]
+        for i, segment in enumerate(self.segments):
+            if segment["parent"] >= 0:
+                poses[i] = poses[segment["parent"]] @ poses[i]
+        return poses
 
 
 class JointTrajectory:

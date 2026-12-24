@@ -9,7 +9,8 @@ Reprise : dire « continue ». Lire d'abord « Étape courante ».
 
 ## Étape courante
 
-Mission terminée : E1 à E8 validées par des sous-agents indépendants.
+Scène d'origine terminée (E1 à E8). Branche `scene/baxter-realtime` : version temps réel, tutoriel, objets déformables et
+scène médicale terminés, contrôles réussis.
 
 ## Commandes
 
@@ -150,6 +151,64 @@ Le mapping n'a pas de raideur géométrique (`applyDJT`) et l'écrit une fois da
 `mapping/frames2strain-geometric-stiffness` l'ajoute (`geometricStiffness`, désactivée par défaut). Ne pas l'activer
 dans cette scène : avec l'amortissement proportionnel à la raideur (0,03 s), la simulation diverge vers 0,86 s.
 Désactivée, les trajectoires sont identiques au bit près à celles du mapping d'origine.
+
+## Version temps réel : `baxter_rod_sweep_rt.py`
+
+Mesures du 24/12/2026 (Apple M1 Pro, SOFA Release ; variations de 30 % d'un lancement à l'autre) ; × = durée de calcul / durée simulée.
+
+| | Départ (`baxter_rod_sweep.py`) | Temps réel |
+|---|---|---|
+| Physique seule | ×3,5 | ×0,37 |
+| Avec affichage simple (`-g glfw`, fenêtre cachée) | ×8,6 (au repos, avant le balayage) | ×0,6 à 0,8 ; ×1,0 à 1,3 pendant le balayage |
+| Avec les panneaux (`-g imgui`) | non mesuré | ×0,9 ; ×1,1 à 1,4 pendant le balayage |
+
+Où passait le temps, pour un pas de 2 ms : 7,0 ms de physique (solveur de contraintes 49 %, collision 18 %, mouvement
+libre 10 %, contrôleur Python 8 %, matrice de compliance 6 %) et environ 10 ms d'affichage : l'interface dessine une image
+par pas, et les 400 000 triangles du robot étaient recalculés à chaque fois, torse immobile compris.
+
+| Levier | Effet |
+|---|---|
+| Physique dans un nœud enfant, 5 pas par image (`Substeps`) | affichage payé une fois tous les 5 pas |
+| Maillages du robot réduits à 10 %, torse non mappé (`tools/lighten_meshes.py`) | environ 9 ms -> 1 ms par image (estimé) |
+| Maillages de contact des objets ronds allégés | 291 -> 99 lignes de contrainte au repos ; physique / 2 |
+| Pas de 5 ms, tolérance 1e-6 | dérive des objets posés : 0,5 mm en 3,4 s |
+| Collision et mouvement libre en parallèle, systèmes en parallèle | -15 % |
+| Cinématique du robot vectorisée (`BaxterTree.forward`) | 192 -> 25 µs par appel |
+
+Distance d'alarme portée à 22 mm : à 5 ms, un objet qui tombe parcourt 19 mm par pas. `check_sweep` réussit :
+`BAXTER_SCENE=baxter_rod_sweep_rt BAXTER_VISUALS=0 sofa_batch 378 tools/check_sweep.py`. L'avertissement « A
+FreeMotionAnimationLoop must be in the scene » est sans objet : la boucle est dans le nœud `physics`.
+Piste restante : le solveur parcourt la matrice de compliance pleine alors que des objets sans contact commun ne sont
+pas couplés ; un parcours par blocs demanderait du C++.
+`fast_simplification` 0.2.0 ajouté à `.venv-assets`. Après un clone, lancer aussi `tools/lighten_meshes.py`.
+
+## Tutoriel
+
+`tutorial/` : douze scènes, chacune n'ajoute que son sujet ; guide dans `tutorial/README.md`. Contrôle de chaque étape :
+`tools/check_tutorial.py` (12 sur 12).
+
+## Objets déformables : `baxter_soft_objects.py`
+
+Mêmes robot, tige et trajectoire ; les cinq objets sont des solides éléments finis (`TetrahedronFEMForceField`,
+E = 20 kPa, nu = 0,4, 45 à 125 nœuds), maillés par `soft_bodies.py`. Contrôle : `tools/check_soft.py`.
+
+- Sphère, cuboïde et boîte tombent, le cône reste ; le bloc s'arrête au bord de la table. Avec des maillages plus fins
+  (45 à 343 nœuds) il tombait : ce résultat dépend du maillage.
+- `LocalMinDistance` ne garde que les points saillants : les faces planes traversaient le sol. Corrigé par
+  `angleCone` = 0,3, et par un `PlaneForceField` sous le sol pour les arêtes qui le frappent à 4 m/s.
+- Pas temps réel : ×1,3 à 1,6, et ×3 à 4 pendant le balayage (avec affichage). Le coût est la matrice de compliance.
+
+## Scène médicale : `baxter_liver_retraction.py`
+
+Suspension d'un foie : la bande passe sous le lobe libre, le soulève de 5,5 cm, le tient 2 s et le repose. Une marque sur
+le champ, cachée au départ, devient visible depuis la caméra. Contrôle : `tools/check_liver.py` (0 %, 100 %, 0 %).
+
+- Foie : maillage d'exemple de SOFA (`share/mesh/liver.msh`, 181 nœuds), 19 cm, 1,05 kg, E = 10 kPa, nu = 0,45. Ordres de
+  grandeur, pas des valeurs calées ; attaches simplifiées. Démonstration, pas un simulateur chirurgical.
+- Réglages choisis par essais : portée 0,95 à 1,0 et levée 0,17 à 0,19 rad vérifiées. Au-delà, la bande glisse derrière
+  l'organe ou écrase des tétraèdres.
+- Vitesse avec affichage : ×0,96 en moyenne, ×1,4 au plus sur une demi-seconde.
+- Essayé puis écarté : pousser le bord du lobe (la bande pince la base et retourne des éléments).
 
 ## Journal
 

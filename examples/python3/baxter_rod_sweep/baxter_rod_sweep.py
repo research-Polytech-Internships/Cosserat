@@ -17,6 +17,7 @@ import os
 import sys
 from xml.etree import ElementTree
 
+import numpy as np
 import Sofa
 import Sofa.Core
 import Sofa.Gui
@@ -94,10 +95,9 @@ class JointMotion(Sofa.Core.Controller):
         ]
         self.trajectory = JointTrajectory(tree.joints)
 
-    def onAnimateBeginEvent(self, _event):
-        root = self.getContext().getRootContext()
-        dt = root.dt.value
-        target = self.trajectory(root.time.value + dt)
+    def onAnimateBeginEvent(self, event):
+        dt = event["dt"]
+        target = self.trajectory(self.getContext().time.value + dt)
         current = self.joints.position.array()[:, 0]
         with self.joints.velocity.writeable() as velocity:
             velocity[:, 0] = (target - current) / dt
@@ -121,7 +121,7 @@ class JointMotion(Sofa.Core.Controller):
 
 
 def add_robot(root):
-    """Kinematic tree with one Rigid3 frame per segment, and its visual models."""
+    """Kinematic tree with one Rigid3 frame per segment."""
     tree = BaxterTree()
     segments = tree.segments
     start = JointTrajectory(tree.joints)(0.0)
@@ -151,26 +151,39 @@ def add_robot(root):
                 restPoses=[s["restPose"] for s in segments],
                 parents=[s["parent"] for s in segments],
             )
-            for k, visual in enumerate(tree.visuals if WITH_VISUALS else []):
-                if visual["color"][3] < 1.0:
-                    continue  # translucent markers of the hand sensors, hardly visible in the animation
-                with frames.addChild(f"visual_{k:02d}") as node:
-                    node.addObject(
-                        "MeshOBJLoader",
-                        name="loader",
-                        filename=os.path.join(GENERATED, visual["file"]),
-                    )
-                    node.addObject(
-                        "OglModel", name="model", src="@loader", color=visual["color"]
-                    )
-                    node.addObject(
-                        "RigidMapping",
-                        input=poses.getLinkPath(),
-                        output="@model",
-                        index=visual["segment"],
-                        globalToLocalCoords=False,
-                    )
-    return tree, joints
+    return tree, joints, poses
+
+
+def add_robot_visuals(parent, tree, poses, directory=GENERATED):
+    """Meshes of the segments. Those of the torso, which never moves, are placed once and not mapped."""
+    torso = tree.forward(np.zeros(len(tree.joints)))[0]
+    for k, visual in enumerate(tree.visuals if WITH_VISUALS else []):
+        if visual["color"][3] < 1.0:
+            continue  # translucent markers of the hand sensors, hardly visible in the animation
+        with parent.addChild(f"visual_{k:02d}") as node:
+            node.addObject(
+                "MeshOBJLoader",
+                name="loader",
+                filename=os.path.join(directory, visual["file"]),
+            )
+            model = node.addObject(
+                "OglModel", name="model", src="@loader", color=visual["color"]
+            )
+            if visual["segment"] == 0:
+                model.translation = torso[:3, 3].tolist()
+                model.rotation = (
+                    Rotation.from_matrix(torso[:3, :3])
+                    .as_euler("xyz", degrees=True)
+                    .tolist()
+                )
+                continue
+            node.addObject(
+                "RigidMapping",
+                input=poses.getLinkPath(),
+                output="@model",
+                index=visual["segment"],
+                globalToLocalCoords=False,
+            )
 
 
 def add_rod(root):
@@ -232,15 +245,16 @@ def add_view(root):
         root.addObject(FrameRecorder(os.environ["BAXTER_RECORD"], name="recorder"))
 
 
-def add_contact(root, friction):
+def add_contact(root, friction, alarm_distance=ALARM_DISTANCE, angle_cone=0.0):
     root.addObject("CollisionPipeline")
     root.addObject("BruteForceBroadPhase")
     root.addObject("BVHNarrowPhase")
     root.addObject(
         "LocalMinDistance",
         name="proximity",
-        alarmDistance=ALARM_DISTANCE,
+        alarmDistance=alarm_distance,
         contactDistance=CONTACT_DISTANCE,
+        angleCone=angle_cone,
     )
     # The first rule that matches applies; the objects have no group.
     contact = "FrictionContactConstraint"
@@ -272,7 +286,8 @@ def createScene(root):
         tolerance=1e-8,
     )
     add_contact(root, world["friction"])
-    tree, joints = add_robot(root)
+    tree, joints, poses = add_robot(root)
+    add_robot_visuals(root.robot.segments, tree, poses)
     rod_nodes, scheme = add_rod(root)
     root.addObject(
         JointMotion(
