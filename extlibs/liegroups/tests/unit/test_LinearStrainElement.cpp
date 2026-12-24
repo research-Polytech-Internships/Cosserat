@@ -215,6 +215,37 @@ TEST(LinearStrainElement, JacobiansMatchFiniteDifferences) {
 	}
 }
 
+// Angles on both sides of the switch between the series and the closed form (θ = 1), up to nearly π.
+TEST(LinearStrainElement, RightJacobianInverseTransposeDerivativeMatchesFiniteDifferences) {
+	const double eps = 1e-5;
+	std::mt19937_64 rng(7);
+	for (const double angle : {0.0, 1e-9, 1e-4, 0.05, 0.4, 0.999999, 1.000001, 1.7, 2.6, 3.1}) {
+		Vec6 omega = randomVec6(rng, 1.0, 1.0);
+		omega.head<3>() *= angle / omega.head<3>().norm();
+		const Vec6 lambda = randomVec6(rng, 1.0, 1.0);
+		const Mat6 D = LSE::rightJacobianInverseTransposeDerivative(omega, lambda);
+		for (int i = 0; i < 6; ++i) {
+			const Vec6 d = eps * Vec6::Unit(i);
+			const Vec6 column = (SE3d::rightJacobianInverse(omega + d).transpose() * lambda -
+								 SE3d::rightJacobianInverse(omega - d).transpose() * lambda) / (2 * eps);
+			EXPECT_LT((column - D.col(i)).norm(), 1e-8) << "column " << i << " angle " << angle;
+		}
+	}
+}
+
+TEST(LinearStrainElement, RightJacobianInverseTransposeDerivativeIsContinuousAtTheSwitch) {
+	std::mt19937_64 rng(11);
+	Vec6 omega = randomVec6(rng, 1.0, 1.0);
+	omega.head<3>().normalize();
+	const Vec6 lambda = randomVec6(rng, 1.0, 1.0);
+	Vec6 below = omega, above = omega;
+	below.head<3>() *= 1.0 - 1e-14;
+	above.head<3>() *= 1.0 + 1e-14;
+	const Mat6 jump = LSE::rightJacobianInverseTransposeDerivative(above, lambda) -
+					  LSE::rightJacobianInverseTransposeDerivative(below, lambda);
+	EXPECT_LT(jump.cwiseAbs().maxCoeff(), 1e-12);
+}
+
 TEST(LinearStrainElement, ResidualIsEnergyGradient) {
 	const double eps = 1e-6;
 	const Mat6 K = diagK();

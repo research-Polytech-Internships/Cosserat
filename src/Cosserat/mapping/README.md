@@ -43,8 +43,21 @@ cosseratInSofaFrameNode.addObject("CosseratBiasForceField", name="inertialBias")
 It uses every mass acting on the frames (in this node and in child nodes). It is not needed for statics, nor
 with `Frames2StrainCosseratMapping`, whose unknowns are the frames.
 
-The partial geometric stiffness of both mappings (`applyDJT`) is off by default (`geometricStiffness=True` to
+The partial geometric stiffness of these two mappings (`applyDJT`) is off by default (`geometricStiffness=True` to
 add it): it makes implicit dynamics diverge at time steps that are stable without it.
+
+### Geometric Stiffness of Frames2StrainCosseratMapping
+
+`geometricStiffness=True` adds the variation of `J^T` with the frames, at constant strain forces. The term is
+complete, up to a skew part that vanishes at an equilibrium without external torque, and it is available to
+matrix-free (`applyDJT`) and assembled (`buildGeometricStiffnessMatrix`) solvers. It is off by default:
+
+- **Statics with large forces:** use it. A cantilever bent up to `P L^2 / (E I) = 10` converges in 61 Newton
+  iterations with it and does not converge without it
+  (`tutorials/advanced/direct_forcefields/geometric_stiffness_cantilever.py`).
+- **Dynamics with stiffness-proportional damping:** avoid it when the rod is compressed. The damping multiplies the
+  geometric stiffness too, which is then negative and feeds energy to the rod. A rod with
+  `rayleighStiffness=0.03` and a time step of 0.002 s diverged with the term and was stable without it.
 
 ### Using Mappings in the CosseratBase Prefab
 

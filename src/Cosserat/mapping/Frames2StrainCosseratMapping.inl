@@ -19,7 +19,9 @@
 
 #include <Cosserat/mapping/Frames2StrainCosseratMapping.h>
 #include <Cosserat/mapping/SofaLieGroupsUtils.h>
+#include <sofa/core/BaseLocalMappingMatrix.h>
 #include <sofa/core/Mapping.inl>
+#include <sofa/core/MechanicalParams.h>
 #include <sofa/core/objectmodel/BaseContext.h>
 #include <sofa/core/visual/VisualParams.h>
 #include <sofa/gl/template.h>
@@ -29,10 +31,12 @@
 #include <sofa/type/Quat.h>
 
 #include <algorithm>
+#include <array>
 #include <cassert>
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 
 namespace Cosserat::mapping {
 
@@ -64,6 +68,11 @@ namespace Cosserat::mapping {
 						   "color", "Default beam colour."))
 		, d_index(initData(&d_index, "index",
 						   "Optional list of section indices to highlight."))
+		, d_geometricStiffness(initData(&d_geometricStiffness, false, "geometricStiffness",
+										"Add the geometric stiffness (symmetric part) to the tangent. It improves the "
+										"convergence of static problems with large forces, and does not change the "
+										"equilibrium. In compression it can make the system indefinite: avoid it "
+										"with a large stiffness-proportional (Rayleigh) damping."))
 	{
 		// Register the Data members owned by the CosseratBeamGeometry mixin
 		// (the standard initData() pattern doesn't apply here — see
@@ -177,8 +186,13 @@ namespace Cosserat::mapping {
 			const SE3Types gb = rigidCoordToSE3(frames[*b]);
 			// Linear strain element with a zero slope: ξ = log(g_a⁻¹ g_b) / h
 			const auto k = Element::Kernel::evaluate(ga, gb, Element::Vec6::Zero(), section_end - section_start);
+			const Eigen::Matrix3d Rb = gb.rotation().matrix();
 			sections[i] = Section{k.xiBar,
-								  Element::make(*a, *b, k, ga.rotation().matrix(), gb.rotation().matrix())};
+								  Element::make(*a, *b, k, ga.rotation().matrix(), Rb),
+								  k.omega,
+								  section_end - section_start,
+								  Rb,
+								  gb.translation() - ga.translation()};
 		}
 		return sections;
 	}
@@ -324,19 +338,73 @@ namespace Cosserat::mapping {
 	}
 
 	// ──────────────────────────────────────────────────────────────────────────
-	// applyDJT — geometric stiffness (not yet implemented)
+	// applyDJT — geometric stiffness, matrix-free
 	// ──────────────────────────────────────────────────────────────────────────
 	template<class TIn, class TOut>
 	void Frames2StrainCosseratMapping<TIn, TOut>::applyDJT(
-			const sofa::core::MechanicalParams * /*mparams*/,
-			sofa::core::MultiVecDerivId          /*inForce*/,
-			sofa::core::ConstMultiVecDerivId     /*outForce*/) {
-		static thread_local bool s_warned = false;
-		if (!s_warned) {
-			s_warned = true;
-			msg_warning() << "applyDJT() is not implemented for Frames2StrainCosseratMapping. "
-							 "Geometric stiffness is missing — implicit solvers may converge poorly "
-							 "on large deformations.";
+			const sofa::core::MechanicalParams *mparams,
+			sofa::core::MultiVecDerivId          inForce,
+			sofa::core::ConstMultiVecDerivId /*outForce*/) {
+
+		if (this->d_componentState.getValue() != sofa::core::objectmodel::ComponentState::Valid)
+			return;
+
+		const SReal kFactor = mparams->kFactor();
+		if (!d_geometricStiffness.getValue() || kFactor == 0.0)
+			return;
+
+		const sofa::VecDeriv_t<Out> &strainForces = mparams->readF(m_output)->getValue();
+		const sofa::VecDeriv_t<In> &dx = mparams->readDx(m_input)->getValue();
+		const Sections &sections =
+				sectionsAt(m_input->read(sofa::core::vec_id::read_access::position)->getValue());
+
+		auto frameForces = sofa::helper::getWriteAccessor(*inForce[m_input].write());
+		for (std::size_t i = 0; i < sections.size() && i < strainForces.size(); ++i) {
+			if (!sections[i])
+				continue;
+			const auto &[a, b] = std::pair(sections[i]->element.a, sections[i]->element.b);
+			Eigen::Matrix<double, 12, 1> displacement;
+			displacement << toVec6(dx[a]), toVec6(dx[b]);
+			const Eigen::Matrix<double, 12, 1> df =
+					kFactor * (sections[i]->geometricStiffness(toVec6(strainForces[i])) * displacement);
+			for (int k = 0; k < 6; ++k) {
+				frameForces[a][k] += df[k];
+				frameForces[b][k] += df[6 + k];
+			}
+		}
+	}
+
+	// ──────────────────────────────────────────────────────────────────────────
+	// buildGeometricStiffnessMatrix — geometric stiffness, assembled
+	// ──────────────────────────────────────────────────────────────────────────
+	template<class TIn, class TOut>
+	void Frames2StrainCosseratMapping<TIn, TOut>::buildGeometricStiffnessMatrix(
+			sofa::core::GeometricStiffnessMatrix *matrices) {
+
+		if (this->d_componentState.getValue() != sofa::core::objectmodel::ComponentState::Valid ||
+			!d_geometricStiffness.getValue())
+			return;
+
+		const auto strainForces = this->toModel->readTotalForces();
+		const std::size_t nbStrains = this->toModel->getSize();
+		const Sections &sections =
+				sectionsAt(m_input->read(sofa::core::vec_id::read_access::position)->getValue());
+
+		const auto dJdx = matrices->getMappingDerivativeIn(this->fromModel).withRespectToPositionsIn(this->fromModel);
+		for (std::size_t i = 0; i < sections.size() && i < nbStrains; ++i) {
+			if (!sections[i])
+				continue;
+			const Element::Mat12 K = sections[i]->geometricStiffness(toVec6(strainForces[i]));
+			const std::array<unsigned int, 2> nodes{sections[i]->element.a, sections[i]->element.b};
+			for (int m = 0; m < 2; ++m) {
+				for (int n = 0; n < 2; ++n) {
+					sofa::type::Mat<6, 6, SReal> block;
+					for (int row = 0; row < 6; ++row)
+						for (int col = 0; col < 6; ++col)
+							block[row][col] = K(6 * m + row, 6 * n + col);
+					dJdx(6 * nodes[m], 6 * nodes[n]) += block;
+				}
+			}
 		}
 	}
 

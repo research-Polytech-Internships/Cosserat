@@ -47,6 +47,7 @@
  *     K^GN_ij = h J_iᵀ K J_j  for (i,j) ≠ (3,3),  K^GN_33 = h J₃ᵀKJ₃ + (h³/12) K  (30)
  * R is the gradient of U (the internal force is −R). The tangent holds the Jacobians constant
  * (Gauss–Newton): it is exact when ξ̄ = ξ₀ and otherwise drops the term ∝ (ξ̄−ξ₀).
+ * rightJacobianInverseTransposeDerivative() is the kernel of that dropped term.
  *
  * The header only needs Eigen (no SOFA), so it can be unit-tested stand-alone.
  */
@@ -54,6 +55,9 @@
 #include <liegroups/SE3.h>
 
 #include <Eigen/Dense>
+
+#include <array>
+#include <cmath>
 
 namespace sofa::component::cosserat::liegroups {
 
@@ -159,7 +163,94 @@ public:
 		return T;
 	}
 
+	/**
+	 * ∂(Jr⁻ᵀ(Ω) λ)/∂Ω at constant λ: the variation of the end forces due to that of the Jacobian.
+	 *
+	 * ad_Ω satisfies ad (ad² + θ²)² = 0 with θ = ‖κ_Ω‖, hence the closed form
+	 *     Jr⁻¹(Ω) = I + ½ ad_Ω + c₂ ad_Ω² + c₄ ad_Ω⁴ ,
+	 * c₂ and c₄ being functions of u = θ². With S = ad_Ωᵀ and C(y) defined by ad_δᵀ y = C(y) δ, each
+	 * power Sⁿλ is differentiated with the product rule. Like Jr⁻¹, it is singular at θ = 2π.
+	 */
+	static Mat6 rightJacobianInverseTransposeDerivative(const Vec6 &omega, const Vec6 &lambda) {
+		const Mat6 S = SE3Type::ad(omega).transpose();
+		std::array<Vec6, 5> y; // y[n] = Sⁿ λ
+		y[0] = lambda;
+		for (int n = 1; n < 5; ++n)
+			y[n] = S * y[n - 1];
+
+		// derivatives[n] = ∂(Sⁿ⁺¹ λ)/∂Ω = C(Sⁿ λ) + S ∂(Sⁿ λ)/∂Ω
+		std::array<Mat6, 4> derivatives;
+		derivatives[0] = coadjointInDirection(y[0]);
+		for (int n = 1; n < 4; ++n)
+			derivatives[n] = coadjointInDirection(y[n]) + S * derivatives[n - 1];
+
+		const JacobianInverseCoefficients c = jacobianInverseCoefficients(omega.template head<3>().squaredNorm());
+		Mat6 result = Scalar(0.5) * derivatives[0] + c.c2 * derivatives[1] + c.c4 * derivatives[3];
+		// ∂u/∂κ = 2 κᵀ
+		result.template leftCols<3>() +=
+				Scalar(2) * (c.dc2 * y[2] + c.dc4 * y[4]) * omega.template head<3>().transpose();
+		return result;
+	}
+
 private:
+	/// Coefficients of Jr⁻¹ = I + ½ ad + c₂ ad² + c₄ ad⁴ and their derivatives with respect to u = θ².
+	struct JacobianInverseCoefficients {
+		Scalar c2, c4, dc2, dc4;
+	};
+
+	static JacobianInverseCoefficients jacobianInverseCoefficients(const Scalar u) {
+		if (u < Scalar(1)) {
+			// (θ/2) cot(θ/2) = 1 − Σ bₖ uᵏ, bₖ = |B₂ₖ|/(2k)!. The closed forms below cancel for small angles.
+			static constexpr std::array<double, 10> b{
+					1. / 12., 1. / 720., 1. / 30240., 1. / 1209600., 1. / 47900160., 691. / 1307674368000.,
+					1. / 74724249600., 3617. / 10670622842880000., 43867. / 5109094217170944000.,
+					174611. / 802857662698291200000.};
+			JacobianInverseCoefficients c{Scalar(0), Scalar(0), Scalar(0), Scalar(0)};
+			// c₂ = Σ (2−k) bₖ uᵏ⁻¹ and c₄ = Σ (1−k) bₖ uᵏ⁻², by Horner with the derivatives
+			for (int k = static_cast<int>(b.size()); k >= 1; --k) {
+				c.dc2 = c.dc2 * u + c.c2;
+				c.c2 = c.c2 * u + Scalar((2 - k) * b[k - 1]);
+				if (k >= 2) {
+					c.dc4 = c.dc4 * u + c.c4;
+					c.c4 = c.c4 * u + Scalar((1 - k) * b[k - 1]);
+				}
+			}
+			return c;
+		}
+		using std::sqrt;
+		using std::tan;
+		const Scalar theta = sqrt(u);
+		const Scalar cot = Scalar(1) / tan(theta / Scalar(2));
+		const Scalar csc2 = Scalar(1) + cot * cot;
+		// G(u) = (θ/2) cot(θ/2), with its derivatives in θ then in u
+		const Scalar G = theta / Scalar(2) * cot;
+		const Scalar dG = cot / Scalar(2) - theta / Scalar(4) * csc2;
+		const Scalar ddG = csc2 * (theta / Scalar(4) * cot - Scalar(0.5));
+		const Scalar Gu = dG / (Scalar(2) * theta);
+		const Scalar Guu = (ddG - dG / theta) / (Scalar(4) * u);
+		const Scalar q = (Scalar(1) - G) / u;
+		const Scalar dq = -(Gu + q) / u;
+		JacobianInverseCoefficients c;
+		c.c2 = Scalar(2) * q + Gu;
+		c.c4 = (q + Gu) / u;
+		c.dc2 = Scalar(2) * dq + Guu;
+		c.dc4 = (dq + Guu - c.c4) / u;
+		return c;
+	}
+
+	/// C(y) such that ad_δᵀ y = C(y) δ.
+	static Mat6 coadjointInDirection(const Vec6 &y) {
+		using SO3Type = typename SE3Type::SO3Type;
+		using Vec3 = typename SE3Type::Vector3;
+		const auto m = SO3Type::hat(Vec3(y.template head<3>()));
+		const auto n = SO3Type::hat(Vec3(y.template tail<3>()));
+		Mat6 C = Mat6::Zero();
+		C.template block<3, 3>(0, 0) = m;
+		C.template block<3, 3>(0, 3) = n;
+		C.template block<3, 3>(3, 0) = n;
+		return C;
+	}
+
 	static Vec6 relativeLog(const SE3Type &ga, const SE3Type &gb) {
 		return ga.inverse().compose(gb).log();
 	}

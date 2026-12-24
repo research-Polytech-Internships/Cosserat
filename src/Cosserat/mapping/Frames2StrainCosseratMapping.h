@@ -98,6 +98,9 @@ namespace Cosserat::mapping {
 		sofa::Data<sofa::type::RGBAColor>   d_color;
 		sofa::Data<sofa::type::vector<int>> d_index;
 
+		/// applyDJT and buildGeometricStiffnessMatrix: add the geometric stiffness (default false)
+		sofa::Data<bool> d_geometricStiffness;
+
 	public:
 		// ── Inherited from BaseObject ─────────────────────────────────────
 		void init() override;
@@ -116,10 +119,14 @@ namespace Cosserat::mapping {
 					 sofa::DataVecDeriv_t<In> &out,
 					 const sofa::DataVecDeriv_t<Out> &in) override;
 
-		/// Geometric stiffness K_G · δξ — NOT YET IMPLEMENTED (one-time warning).
+		/// Geometric stiffness: variation of applyJT with the frames, at constant strain forces.
+		/// Added only if the Data `geometricStiffness` is true. See TwoNodeElement::geometricStiffness.
 		void applyDJT(const sofa::core::MechanicalParams *mparams,
 					  sofa::core::MultiVecDerivId          inForce,
 					  sofa::core::ConstMultiVecDerivId     outForce) override;
+
+		/// Same matrix as applyDJT, for the solvers that assemble the system.
+		void buildGeometricStiffnessMatrix(sofa::core::GeometricStiffnessMatrix *matrices) override;
 
 		/// Constraint version
 		void applyJT(const sofa::core::ConstraintParams *cparams,
@@ -150,6 +157,14 @@ namespace Cosserat::mapping {
 		struct Section {
 			Element::Vec6 strain;
 			Element element;
+			Element::Vec6 omega;   ///< log(g_a⁻¹ g_b)
+			double length;
+			Eigen::Matrix3d Rb;    ///< rotation of the end frame
+			Eigen::Vector3d lever; ///< from the start frame to the end frame
+
+			[[nodiscard]] Element::Mat12 geometricStiffness(const Element::Vec6 &lambda) const {
+				return element.geometricStiffness(lambda, omega, length, Rb, lever);
+			}
 		};
 		/// One entry per section, empty when a frame bounding it is missing.
 		using Sections = std::vector<std::optional<Section>>;

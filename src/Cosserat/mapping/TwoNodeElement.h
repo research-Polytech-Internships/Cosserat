@@ -48,6 +48,7 @@ namespace Cosserat::mapping {
 		using Kernel = sofa::component::cosserat::liegroups::LinearStrainElement<double>;
 		using Vec6 = Kernel::Vec6;
 		using Mat6 = Kernel::Mat6;
+		using Mat12 = Eigen::Matrix<double, 12, 12>;
 
 		unsigned int a = 0;
 		unsigned int b = 0;
@@ -90,6 +91,44 @@ namespace Cosserat::mapping {
 			fromVec6(Jb.transpose() * lambda, fb);
 			row.addCol(a, fa);
 			row.addCol(b, fb);
+		}
+
+		/**
+		 * @brief Geometric stiffness of a constant strain element (β = 0): the symmetric part of the
+		 * derivative of the forces [f_a ; f_b] = [J_aᵀ λ ; J_bᵀ λ] with respect to the SOFA world-frame
+		 * displacements [v_a ; ω_a ; v_b ; ω_b] of the nodes, at constant λ.
+		 *
+		 * With Ω = log(g_a⁻¹ g_b), h the length of the element and r = p_b − p_a, the forces are
+		 *     f_b = [F ; M] = P(R_b) Jr⁻ᵀ(Ω) λ/h   and   f_a = −[F ; M + r × F] .
+		 * Three things vary: Jr⁻ᵀ(Ω), the rotation R_b and the lever arm r.
+		 *
+		 * Rotations do not commute, so the derivative is not symmetric: its skew part is ½[m]× on the
+		 * rotations of each node, m being the torque applied to that node. These torques add up to zero at an
+		 * equilibrium without external torque, where the symmetric part is therefore the exact tangent.
+		 */
+		[[nodiscard]] Mat12 geometricStiffness(const Vec6 &lambda, const Vec6 &omega, double length,
+											   const Eigen::Matrix3d &Rb, const Eigen::Vector3d &r) const {
+			using SO3 = Kernel::SE3Type::SO3Type;
+			const Eigen::Matrix3d F = SO3::hat(Eigen::Vector3d(Jb.leftCols<3>().transpose() * lambda));
+			const Eigen::Matrix3d M = SO3::hat(Eigen::Vector3d(Jb.rightCols<3>().transpose() * lambda));
+
+			// δΩ = h (J_a v_a + J_b v_b)
+			Eigen::Matrix<double, 6, 12> J;
+			J << Ja, Jb;
+			const Mat6 dJrInvT = Kernel::rightJacobianInverseTransposeDerivative(omega, lambda / length);
+			Eigen::Matrix<double, 6, 12> dfb = worldToBody(Rb).transpose() * dJrInvT * (length * J);
+			// ω_b × F and ω_b × M
+			dfb.block<3, 3>(0, 9) -= F;
+			dfb.block<3, 3>(3, 9) -= M;
+
+			Mat12 K;
+			K.bottomRows<6>() = dfb;
+			K.topRows<6>() = -dfb;
+			// −δ(r × F)
+			K.middleRows<3>(3) -= SO3::hat(r) * dfb.topRows<3>();
+			K.block<3, 3>(3, 0) -= F;
+			K.block<3, 3>(3, 6) += F;
+			return 0.5 * (K + K.transpose());
 		}
 
 	private:

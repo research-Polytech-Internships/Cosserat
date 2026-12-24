@@ -6,6 +6,9 @@
  *   - applyJ is the time derivative of apply (finite differences);           *
  *   - applyJT is the transpose of applyJ and accumulates in the parent;      *
  *   - applyJT of a constraint row matches applyJT of the same forces;        *
+ *   - applyDJT is the derivative of applyJT at constant strain forces, up to *
+ *     the skew part due to the rotations, and the assembled matrix is the   *
+ *     same; both are off by default;                                        *
  *   - the layouts include output frames lying inside the sections.           *
  ******************************************************************************/
 
@@ -16,6 +19,7 @@
 
 #include <sofa/component/statecontainer/MechanicalObject.h>
 #include <sofa/core/ConstraintParams.h>
+#include <sofa/core/BaseLocalMappingMatrix.h>
 #include <sofa/core/MechanicalParams.h>
 #include <sofa/core/VecId.h>
 #include <sofa/defaulttype/RigidTypes.h>
@@ -24,6 +28,7 @@
 #include <sofa/simulation/Simulation.h>
 #include <sofa/testing/BaseTest.h>
 
+#include <Eigen/Dense>
 #include <array>
 #include <cmath>
 #include <random>
@@ -196,6 +201,68 @@ struct Rig
         return f;
     }
 
+    /// Displaces the frames x0: component c (world linear then angular) of frame i by d.
+    void moveOne(const Rigid3Types::VecCoord &x0, const std::size_t i, const unsigned int c, const double d)
+    {
+        auto x = sofa::helper::getWriteAccessor(*frames->write(vec_id::write_access::position));
+        x.wref() = x0;
+        if (c < 3)
+            x[i].getCenter()[c] += d;
+        else
+        {
+            Vec3 axis;
+            axis[c - 3] = 1.0;
+            x[i].getOrientation() = Quat(axis, d) * x0[i].getOrientation();
+        }
+    }
+
+    /// applyDJT for the given displacement of the frames, added to the given frame forces
+    Rigid3Types::VecDeriv applyDJT(const typename TOut::VecDeriv &strainForces, const Rigid3Types::VecDeriv &dx,
+                                   const double kFactor, const Rigid3Types::VecDeriv &initial)
+    {
+        strain->write(vec_id::write_access::force)->setValue(strainForces);
+        frames->write(vec_id::write_access::dx)->setValue(dx);
+        frames->write(vec_id::write_access::force)->setValue(initial);
+        sofa::core::MechanicalParams mparams;
+        mparams.setDx(vec_id::read_access::dx);
+        mparams.setF(vec_id::read_access::force);
+        mparams.setKFactor(kFactor);
+        mapping->applyDJT(&mparams, vec_id::write_access::force, vec_id::read_access::force);
+        return frames->read(vec_id::read_access::force)->getValue();
+    }
+
+    /// Matrix whose columns are the products of applyDJT
+    Eigen::MatrixXd matrixOfApplyDJT(const typename TOut::VecDeriv &strainForces)
+    {
+        const Eigen::Index n = 6 * static_cast<Eigen::Index>(nbFrames);
+        Eigen::MatrixXd K(n, n);
+        for (Eigen::Index column = 0; column < n; ++column)
+        {
+            Rigid3Types::VecDeriv dx(nbFrames);
+            dx[column / 6][column % 6] = 1.0;
+            const auto df = applyDJT(strainForces, dx, 1.0, Rigid3Types::VecDeriv(nbFrames));
+            for (Eigen::Index row = 0; row < n; ++row)
+                K(row, column) = df[row / 6][row % 6];
+        }
+        return K;
+    }
+
+    Eigen::MatrixXd assembledGeometricStiffness(const typename TOut::VecDeriv &strainForces)
+    {
+        struct Accumulator : sofa::core::MappingMatrixAccumulator
+        {
+            void add(sofa::SignedIndex row, sofa::SignedIndex col, float value) override { K(row, col) += value; }
+            void add(sofa::SignedIndex row, sofa::SignedIndex col, double value) override { K(row, col) += value; }
+            Eigen::MatrixXd K;
+        } accumulator;
+        accumulator.K.setZero(6 * nbFrames, 6 * nbFrames);
+        strain->write(vec_id::write_access::force)->setValue(strainForces);
+        sofa::core::GeometricStiffnessMatrix matrix;
+        matrix.setMatrixAccumulator(&accumulator, frames.get(), frames.get());
+        mapping->buildGeometricStiffnessMatrix(&matrix);
+        return accumulator.K;
+    }
+
     /// Forces of the frames produced by applyJT from the strain forces, starting from the given frame forces.
     void applyJT(const typename TOut::VecDeriv &strainForces, Rigid3Types::VecDeriv &frameForces)
     {
@@ -326,6 +393,88 @@ TYPED_TEST(Frames2StrainCosseratMappingTest, ForceMappingAccumulatesInTheParent)
             }
         EXPECT_GT(largest, 1e-3);
     }
+}
+
+TYPED_TEST(Frames2StrainCosseratMappingTest, GeometricStiffnessIsTheDerivativeOfTheForceMapping)
+{
+    for (const auto &layout : layouts())
+    {
+        SCOPED_TRACE(layout.name);
+        Rig<TypeParam> rig(layout);
+        rig.mapping->d_geometricStiffness.setValue(true);
+        const auto strainForces = rig.randomStrainForces();
+        const Eigen::MatrixXd K = rig.matrixOfApplyDJT(strainForces);
+
+        // Skew part left out: half the cross product with the torque of each frame
+        Rigid3Types::VecDeriv torques(rig.nbFrames);
+        rig.applyJT(strainForces, torques);
+        Eigen::MatrixXd skew = Eigen::MatrixXd::Zero(K.rows(), K.cols());
+        for (std::size_t i = 0; i < rig.nbFrames; ++i)
+            skew.block<3, 3>(6 * i + 3, 6 * i + 3) << 0., -torques[i][5], torques[i][4],
+                    torques[i][5], 0., -torques[i][3],
+                    -torques[i][4], torques[i][3], 0.;
+
+        const Rigid3Types::VecCoord x0 = rig.frames->read(vec_id::read_access::position)->getValue();
+        const double h = 1e-5;
+        Eigen::MatrixXd expected(K.rows(), K.cols());
+        for (Eigen::Index column = 0; column < K.cols(); ++column)
+        {
+            Rigid3Types::VecDeriv after(rig.nbFrames), before(rig.nbFrames);
+            rig.moveOne(x0, column / 6, column % 6, h);
+            rig.applyJT(strainForces, after);
+            rig.moveOne(x0, column / 6, column % 6, -h);
+            rig.applyJT(strainForces, before);
+            for (Eigen::Index row = 0; row < K.rows(); ++row)
+                expected(row, column) = (after[row / 6][row % 6] - before[row / 6][row % 6]) / (2 * h);
+        }
+        EXPECT_LT((K - 0.5 * skew - expected).cwiseAbs().maxCoeff(), 1e-7);
+        EXPECT_LT((K - K.transpose()).cwiseAbs().maxCoeff(), 1e-12);
+        EXPECT_GT(K.cwiseAbs().maxCoeff(), 1e-2);
+    }
+}
+
+TYPED_TEST(Frames2StrainCosseratMappingTest, AssembledGeometricStiffnessMatchesApplyDJT)
+{
+    for (const auto &layout : layouts())
+    {
+        SCOPED_TRACE(layout.name);
+        Rig<TypeParam> rig(layout);
+        rig.mapping->d_geometricStiffness.setValue(true);
+        const auto strainForces = rig.randomStrainForces();
+        const Eigen::MatrixXd K = rig.matrixOfApplyDJT(strainForces);
+        EXPECT_LT((rig.assembledGeometricStiffness(strainForces) - K).cwiseAbs().maxCoeff(), 1e-12);
+
+        const typename TypeParam::VecDeriv zero(rig.nbSections);
+        EXPECT_EQ(rig.assembledGeometricStiffness(zero).cwiseAbs().maxCoeff(), 0.0);
+        EXPECT_EQ(rig.matrixOfApplyDJT(zero).cwiseAbs().maxCoeff(), 0.0);
+    }
+}
+
+TYPED_TEST(Frames2StrainCosseratMappingTest, GeometricStiffnessIsScaledAndAccumulated)
+{
+    Rig<TypeParam> rig(layouts()[1]);
+    rig.mapping->d_geometricStiffness.setValue(true);
+    const auto strainForces = rig.randomStrainForces();
+    Rigid3Types::VecDeriv dx(rig.nbFrames), initial(rig.nbFrames);
+    for (std::size_t i = 0; i < rig.nbFrames; ++i)
+        for (unsigned int j = 0; j < 6; ++j)
+        {
+            dx[i][j] = rig.random(1.0);
+            initial[i][j] = rig.random(1.0);
+        }
+    const auto unit = rig.applyDJT(strainForces, dx, 1.0, Rigid3Types::VecDeriv(rig.nbFrames));
+    const auto scaled = rig.applyDJT(strainForces, dx, -0.3, initial);
+    for (std::size_t i = 0; i < rig.nbFrames; ++i)
+        for (unsigned int j = 0; j < 6; ++j)
+            EXPECT_NEAR(scaled[i][j], initial[i][j] - 0.3 * unit[i][j], 1e-12);
+}
+
+TYPED_TEST(Frames2StrainCosseratMappingTest, GeometricStiffnessIsOffByDefault)
+{
+    Rig<TypeParam> rig(layouts()[0]);
+    const auto strainForces = rig.randomStrainForces();
+    EXPECT_EQ(rig.matrixOfApplyDJT(strainForces).cwiseAbs().maxCoeff(), 0.0);
+    EXPECT_EQ(rig.assembledGeometricStiffness(strainForces).cwiseAbs().maxCoeff(), 0.0);
 }
 
 TYPED_TEST(Frames2StrainCosseratMappingTest, ConstraintMappingMatchesForceMapping)
