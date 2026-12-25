@@ -11,6 +11,8 @@ Reprise : dire « continue ». Lire d'abord « Étape courante ».
 
 Scène d'origine terminée (E1 à E8). Branche `scene/baxter-realtime` : version temps réel, tutoriel, objets déformables et
 scène médicale terminés, contrôles réussis.
+Branches suivantes, locales : `scene/baxter-threaded` (physique et affichage dans deux threads), puis
+`scene/baxter-contact-solvers` (scènes avec le solveur du plugin `ContactSolvers`).
 
 ## Commandes
 
