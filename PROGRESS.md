@@ -178,9 +178,31 @@ par pas, et les 400 000 triangles du robot étaient recalculés à chaque fois, 
 Distance d'alarme portée à 22 mm : à 5 ms, un objet qui tombe parcourt 19 mm par pas. `check_sweep` réussit :
 `BAXTER_SCENE=baxter_rod_sweep_rt BAXTER_VISUALS=0 sofa_batch 378 tools/check_sweep.py`. L'avertissement « A
 FreeMotionAnimationLoop must be in the scene » est sans objet : la boucle est dans le nœud `physics`.
-Piste restante : le solveur parcourt la matrice de compliance pleine alors que des objets sans contact commun ne sont
-pas couplés ; un parcours par blocs demanderait du C++.
 `fast_simplification` 0.2.0 ajouté à `.venv-assets`. Après un clone, lancer aussi `tools/lighten_meshes.py`.
+
+### Solveur creux : `SparseGaussSeidelConstraintSolver` (plugin ContactSolvers)
+
+Hérite de `BlockGaussSeidelConstraintSolver` et saute les zéros de la matrice de compliance (65 à 79 % avec plusieurs
+objets). Mêmes forces au bit près sur les scènes rigide, molle et du foie ; résolution 6 à 8 fois plus rapide avec
+plusieurs objets, 3 à 4 fois sur le foie. Il est dans un plugin à part, `/Users/yadagolo/travail/plugin/ContactSolvers`,
+qui ne dépend que de SOFA. Les scènes le chargent s'il est compilé, sinon elles gardent le solveur de SOFA.
+
+### Physique et affichage dans deux threads : `baxter_rod_sweep_threads.py` (essai)
+
+`threads/build.py` compile un module qui avance la physique sans le verrou Python. Limites : les panneaux ne montrent ni
+ne réinitialisent la physique ; rechargement de la scène non testé.
+
+Avec les panneaux, sans horloge, moyenne puis pire demi-seconde :
+
+| Scène | Solveur de SOFA | Solveur creux |
+|---|---|---|
+| Rigide, un thread | ×0,77 ; ×1,22 | ×0,72 ; ×1,07 |
+| Rigide, deux threads | ×0,55 ; ×0,92 | ×0,53 ; ×0,80 |
+| Objets mous (6,4 s) | ×1,82 ; ×3,32 | ×1,49 ; ×2,45 |
+| Foie | ×0,80 ; ×1,09 | ×0,79 ; ×1,02 |
+
+Pistes restantes : scène rigide, la détection de collision (environ 40 % du pas) ; objets mous, le calcul de la
+compliance dans `SparseLDLSolver` (environ 60 %), fait ligne par ligne avec des produits scalaires simples.
 
 ## Tutoriel
 

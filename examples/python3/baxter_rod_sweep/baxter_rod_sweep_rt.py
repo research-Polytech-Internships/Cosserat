@@ -21,6 +21,7 @@ import time
 
 import Sofa.Core
 import Sofa.Simulation
+import SofaRuntime
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -68,6 +69,16 @@ class Clock(Sofa.Core.Controller):
             time.sleep(min(self.next - now, event["dt"]))
 
 
+def add_constraint_solver(node, tolerance):
+    """The solver of the plugin ContactSolvers, which skips the zeros of the compliance matrix, or that of SOFA without
+    this plugin. Both give the same forces."""
+    has_plugin = bool(SofaRuntime.findPlugin("ContactSolvers"))
+    if has_plugin:
+        node.addObject("RequiredPlugin", pluginName=["ContactSolvers"])
+    node.addObject("SparseGaussSeidelConstraintSolver" if has_plugin else "BlockGaussSeidelConstraintSolver",
+                   name="constraints", maxIterations=1000, tolerance=tolerance)
+
+
 def add_physics_node(root, time_step=TIME_STEP, substeps=SUBSTEPS, tolerance=TOLERANCE):
     """Root loop, and child node with the loop and the solver of the constraints."""
     root.gravity = [0.0, 0.0, -9.81]
@@ -81,8 +92,7 @@ def add_physics_node(root, time_step=TIME_STEP, substeps=SUBSTEPS, tolerance=TOL
         root.addObject(Clock(name="clock"))
     physics.addObject("FreeMotionAnimationLoop", parallelCollisionDetectionAndFreeMotion=True,
                       parallelODESolving=True, computeBoundingBox=False)
-    physics.addObject("BlockGaussSeidelConstraintSolver", name="constraints", maxIterations=1000,
-                      tolerance=tolerance)
+    add_constraint_solver(physics, tolerance)
     return physics
 
 

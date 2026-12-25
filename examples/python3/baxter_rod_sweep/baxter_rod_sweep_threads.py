@@ -22,7 +22,8 @@ import background  # noqa: E402
 
 import baxter_rod_sweep as reference  # noqa: E402
 from baxter_model import load  # noqa: E402
-from baxter_rod_sweep_rt import ALARM_DISTANCE, PACED, SUBSTEPS, TIME_STEP, TOLERANCE, Clock  # noqa: E402
+from baxter_rod_sweep_rt import (  # noqa: E402
+    ALARM_DISTANCE, PACED, SUBSTEPS, TIME_STEP, TOLERANCE, Clock, add_constraint_solver)
 from rod import add_rod_visual  # noqa: E402
 from table import LIGHT, add_objects, add_static_world  # noqa: E402
 
@@ -52,8 +53,7 @@ def add_physics(world):
     physics.addObject("RequiredPlugin", pluginName=reference.PLUGINS)
     physics.addObject("FreeMotionAnimationLoop", parallelCollisionDetectionAndFreeMotion=True,
                       parallelODESolving=True, computeBoundingBox=False)
-    physics.addObject("BlockGaussSeidelConstraintSolver", name="constraints", maxIterations=1000,
-                      tolerance=TOLERANCE)
+    add_constraint_solver(physics, TOLERANCE)
     reference.add_contact(physics, world["friction"], ALARM_DISTANCE)
     tree, joints, poses = reference.add_robot(physics)
     nodes, scheme = reference.add_rod(physics)
